@@ -35,7 +35,7 @@
 </script>
 <script>
 // V20_21: check versión + ackedVersion para romper loop infinito cuando version.txt≠APP_VERSION
-window.APP_VERSION = 'V3_0_0_1';
+window.APP_VERSION = 'V3_0_0_2';
 (function(){
   // V20_77: AUTO-LIMPIEZA de _ackedVersion envenenado.
   // Bug detectado: surqueros tocaban "Actualizar ahora" pero el SW interceptaba el reload con HTML viejo.
@@ -15161,51 +15161,83 @@ function _colMatchesWAct(col, wa){
     for(j=0;j<actCols.length;j++){
       var col2=actCols[j];
       var _NW=(col2.shifts&&col2.shifts.length)||1;
-      var found2=null;
+      // V3_0_0_2: antes esto hacia `break` en la PRIMERA que matcheaba. Si el trabajador
+      // tenia DOS actividades en la misma columna con horarios distintos (Pennrose 30-nov:
+      // Deshierbe/Smiht sundy a las 07:40 Y a las 14:55), la segunda no se pintaba NUNCA
+      // mientras el TOTAL si la sumaba: la columna afirmaba 50 h con una sola celda visible.
+      // Ahora se recogen todas y se mapea turno -> actividad, para que cada sub-columna
+      // pinte la suya con SU cantidad y SU lonche.
+      var _allM2=[];
       for(var k2=0;k2<w.acts.length;k2++){
-        var wAct2=w.acts[k2];
-        if(_colMatchesWAct(col2, wAct2)){found2=wAct2;break;}
+        if(_colMatchesWAct(col2, w.acts[k2])) _allM2.push(w.acts[k2]);
+      }
+      var found2 = _allM2.length ? _allM2[0] : null;
+      // Las claves de turno de UNA actividad, con los mismos fallbacks que ya usaba el
+      // codigo de abajo (V20_144 FIX B: shifts degenerado {ini:'',fin:''} -> usar a.ini/a.fin).
+      function _keysDeAct2(_a){
+        var _ks=[], _real=false;
+        if(_a.shifts && _a.shifts.length){
+          for(var _q1=0;_q1<_a.shifts.length;_q1++){
+            if(_a.shifts[_q1].ini||_a.shifts[_q1].fin){ _real=true; break; }
+          }
+        }
+        if(_real){
+          for(var _q2=0;_q2<_a.shifts.length;_q2++) _ks.push((_a.shifts[_q2].ini||'')+'|'+(_a.shifts[_q2].fin||''));
+        } else if(_a.ini||_a.fin){
+          _ks.push((_a.ini||'')+'|'+(_a.fin||''));
+        }
+        return _ks;
+      }
+      // turno -> la actividad que lo trabajo (la primera gana si dos comparten turno)
+      var _actXTurno2={}, _keysAll2=[];
+      for(var _m2=0;_m2<_allM2.length;_m2++){
+        var _ksm=_keysDeAct2(_allM2[_m2]);
+        for(var _m3=0;_m3<_ksm.length;_m3++){
+          if(_actXTurno2[_ksm[_m3]]===undefined){
+            _actXTurno2[_ksm[_m3]]=_allM2[_m2];
+            _keysAll2.push(_ksm[_m3]);
+          }
+        }
+      }
+      // la actividad que corresponde a una sub-columna (o la primera, como antes)
+      function _actDeSub2(_k){
+        return (_k!==undefined && _actXTurno2[_k]!==undefined) ? _actXTurno2[_k] : found2;
       }
       // V20_55: Daywork = pago FIJO del día — NO subdividir por shift. 1 celda colspan=N con qty UNA vez.
       // Bug previo: V20_26 distribuía qty en cada sub-shift "start" → si shifts NO contiguos (Bus Driver T1+T2),
       // _computeFrags emitía qty 2 veces ($135.28+$135.28=$270.56). Daywork debe mostrarse 1 sola vez.
       // Pieces/Caja/$ siguen con V20_26 abajo (qty distribuida por sub-shift como antes — funcionando bien).
-      if(found2 && col2.payType==='Daywork' && parseFloat(found2.qty)){
+      // V3_0_0_2: si hay varias Daywork en la columna se suman, que es lo que el TOTAL de
+      // arriba ya hacia. Con una sola (el caso normal) el resultado es identico a antes.
+      var _dwQty2=0;
+      for(var _dw2=0;_dw2<_allM2.length;_dw2++) _dwQty2 += parseFloat(_allM2[_dw2].qty)||0;
+      if(found2 && col2.payType==='Daywork' && _dwQty2){
         if(_NW<=1){
-          td+='<td style="text-align:center">'+smartNum(found2.qty)+'</td>';
+          td+='<td style="text-align:center">'+smartNum(_dwQty2)+'</td>';
         } else {
-          td+='<td colspan="'+_NW+'" style="text-align:center">'+smartNum(found2.qty)+'</td>';
+          td+='<td colspan="'+_NW+'" style="text-align:center">'+smartNum(_dwQty2)+'</td>';
         }
         continue;
       }
       // V20_26: Daywork/qty SE DISTRIBUYE por sub-shift igual que Hora.
       // Si worker tiene shifts, qty va en la sub-col donde trabajó (colspan si contiguos).
       // Si no tiene shifts → fallback colspan=N (preserva comportamiento anterior).
-      if(found2 && !col2.hr && parseFloat(found2.qty)){
+      // V3_0_0_2: `_dwQty2` ya trae la suma de todas las que matchean, asi que una columna
+      // con dos actividades deja de mostrar solo la cantidad de la primera.
+      if(found2 && !col2.hr && _dwQty2){
         if(_NW<=1){
-          td+='<td style="text-align:center">'+smartNum(found2.qty)+'</td>';
+          td+='<td style="text-align:center">'+smartNum(_dwQty2)+'</td>';
           continue;
         }
-        var _wKeysQ=[];
+        var _wKeysQ=_keysAll2.slice();
         // V20_144 FIX B: shifts puede ser [{ini:'',fin:''}] (estructura sin horario real)
         // mientras a.ini/a.fin sí tienen valor → fallback a a.ini/a.fin para que matchee la sub-col.
         // V20_146: revertido Fix A de V20_145 — rompía PDF totalmente (push('|') no matchea keys
         // reales en _computeFrags → celdas vacías). Restaurado el fallback colspan=N de V20_144.
-        var _shHasRealQ=false;
-        if(found2.shifts && found2.shifts.length){
-          for(var _shiQ=0;_shiQ<found2.shifts.length;_shiQ++){
-            if(found2.shifts[_shiQ].ini||found2.shifts[_shiQ].fin){ _shHasRealQ=true; break; }
-          }
-        }
-        if(_shHasRealQ){
-          for(var swq_=0;swq_<found2.shifts.length;swq_++){
-            _wKeysQ.push((found2.shifts[swq_].ini||'')+'|'+(found2.shifts[swq_].fin||''));
-          }
-        } else if(found2.ini||found2.fin){
-          _wKeysQ.push((found2.ini||'')+'|'+(found2.fin||''));
-        }
+        // V3_0_0_2: las claves salen de _keysAll2 (todas las actividades de la columna),
+        // ya con los fallbacks de la V20_144 aplicados dentro de _keysDeAct2.
         if(!_wKeysQ.length){
-          td+='<td colspan="'+_NW+'" style="text-align:center">'+smartNum(found2.qty)+'</td>';
+          td+='<td colspan="'+_NW+'" style="text-align:center">'+smartNum(_dwQty2)+'</td>';
           continue;
         }
         var _fragsQ=_computeFrags(col2.shifts, function(idx){
@@ -15217,7 +15249,9 @@ function _colMatchesWAct(col, wa){
             // V1_0_0_79 (Opcion B): sin colspan — el valor se imprime en su sub-columna.
             // Si _v79Any es false (caso mixto) se conserva el colspan de V1_0_0_78 tal cual.
             var _cspW2=(!col2._v79Any && _frQ.span>1)?' colspan="'+_frQ.span+'"':'';
-            td+='<td'+_cspW2+' style="text-align:center">'+smartNum(found2.qty)+'</td>';
+            // V3_0_0_2: la cantidad de la actividad de ESTE turno, no la de la primera.
+            var _aQ2=_actDeSub2(col2.shifts[sq_] && col2.shifts[sq_].key);
+            td+='<td'+_cspW2+' style="text-align:center">'+smartNum((_aQ2?_aQ2.qty:found2.qty))+'</td>';
           } else if(_frQ.type==='continue'){
             if(col2._v79Any) td+='<td></td>'; // V1_0_0_79: ya no la cubre ningun colspan
           } else {
@@ -15226,8 +15260,11 @@ function _colMatchesWAct(col, wa){
         }
         continue;
       }
-      var _wKeys=[];
-      if(found2){
+      // V3_0_0_2: las claves de turno salen de TODAS las actividades de la columna.
+      // Este era el caso del reporte: 2 Deshierbe (07:40 y 14:55) en la misma columna, y
+      // solo se pintaba el turno de la primera.
+      var _wKeys=_keysAll2.slice();
+      if(found2 && !_wKeys.length){
         // V20_144 FIX B: si shifts existe pero todos sus entries tienen ini/fin vacíos
         // (estructura degenerada {ini:'',fin:''}) y a.ini/a.fin sí tienen valor, usar a.ini/a.fin
         // como fallback. Sin esto el lookup no matchea y la celda de la hora aparece vacía.
@@ -15237,15 +15274,9 @@ function _colMatchesWAct(col, wa){
             if(found2.shifts[_shi].ini||found2.shifts[_shi].fin){ _shHasReal=true; break; }
           }
         }
-        if(_shHasReal){
-          for(var sw_=0;sw_<found2.shifts.length;sw_++){
-            _wKeys.push((found2.shifts[sw_].ini||'')+'|'+(found2.shifts[sw_].fin||''));
-          }
-        } else if(found2.ini||found2.fin){
-          _wKeys.push((found2.ini||'')+'|'+(found2.fin||''));
-        } else {
-          _wKeys.push('|');
-        }
+        // V3_0_0_2: _keysDeAct2 ya cubre shifts y el fallback a ini/fin; aqui solo queda
+        // el caso sin ningun horario, que antes empujaba '|' para matchear la sub-columna unica.
+        if(!_shHasReal && !found2.ini && !found2.fin) _wKeys.push('|');
       }
       var _fragsI=_computeFrags(col2.shifts, function(idx){
         return found2 && _wKeys.indexOf(col2.shifts[idx].key)>=0;
@@ -15266,7 +15297,11 @@ function _colMatchesWAct(col, wa){
           // cual a nh(), que ya tiene su propio fallback al lonche global de Parametros — el mismo que
           // usan el TOTAL (L13091/13146) y totalShiftHours() en el envio. Un solo criterio en los tres
           // lados: lo impreso, lo sumado y lo que se paga coinciden siempre.
-          var _cellLon = (found2 && Array.isArray(found2.lonches)) ? found2.lonches : undefined;
+          // V3_0_0_2: el lonche de la actividad de ESTE turno (antes siempre el de la
+          // primera, que con dos actividades en la columna podia ser el de la otra).
+          var _aH2=_actDeSub2(col2.shifts[sci_] && col2.shifts[sci_].key);
+          var _cellLon = (_aH2 && Array.isArray(_aH2.lonches)) ? _aH2.lonches
+                       : ((found2 && Array.isArray(found2.lonches)) ? found2.lonches : undefined);
           if(col2.hr){
             var _sumH=0;
             for(var kk=sci_;kk<sci_+_fr.span;kk++){
