@@ -35,7 +35,7 @@
 </script>
 <script>
 // V20_21: check versión + ackedVersion para romper loop infinito cuando version.txt≠APP_VERSION
-window.APP_VERSION = 'V3_0_0_2';
+window.APP_VERSION = 'V3_0_2_0';
 (function(){
   // V20_77: AUTO-LIMPIEZA de _ackedVersion envenenado.
   // Bug detectado: surqueros tocaban "Actualizar ahora" pero el SW interceptaba el reload con HTML viejo.
@@ -1224,6 +1224,19 @@ html.login-locked{overflow:hidden!important;height:100%!important}
   </div>
 </div>
 
+<!-- V3_0_2_0: gemelo del de horario. Serafin: "debe ser como el horario, si no tiene
+     horario no permite crear la actividad". -->
+<div id="pagaOblOv" class="ov" role="dialog" aria-modal="true" aria-labelledby="pagaOblTit">
+  <div class="md" style="max-width:380px">
+    <div style="font-size:40px;text-align:center;margin-bottom:6px">⚠️</div>
+    <div id="pagaOblTit" class="mt" style="color:#c0392b;text-align:center;font-size:17px;line-height:1.3">Falta decir quién paga</div>
+    <div class="ms" style="text-align:center;margin-top:8px" id="pagaOblTxt"></div>
+    <div class="mbs" style="margin-top:14px">
+      <button class="mok" onclick="closePagaObl()" autofocus>Entendido</button>
+    </div>
+  </div>
+</div>
+
 <!-- V20_31: Modal TRANSLAPE DE HORARIOS -->
 <div id="overlapOv" class="ov" role="dialog" aria-modal="true" aria-labelledby="overlapTit">
   <div class="md" style="max-width:420px">
@@ -1260,15 +1273,15 @@ html.login-locked{overflow:hidden!important;height:100%!important}
     <!-- V3_0_0_0: ¿quien paga? Arranca SIN nada elegido a proposito. -->
     <div id="pagaWrap" style="border:1.5px dashed #dee2e6;border-radius:10px;padding:11px 11px 13px;margin-bottom:12px">
       <div style="font-size:12.5px;font-weight:700;color:#666;margin-bottom:8px;display:flex;gap:6px">
-        <span>\uD83D\uDCB5 \u00bfQui\u00e9n paga esta actividad?</span>
-        <span id="pagaCod" style="margin-left:auto;font-family:'Bebas Neue',sans-serif;font-size:17px;letter-spacing:2px">\u2014</span>
+        <span>💵 ¿Quién paga esta actividad?</span>
+        <span id="pagaCod" style="margin-left:auto;font-family:'Bebas Neue',sans-serif;font-size:17px;letter-spacing:2px">—</span>
       </div>
       <div style="display:flex;gap:9px">
         <button type="button" id="pagaEmpresaBtn" aria-pressed="false" onclick="setAssignPaga(PAGA_EMPRESA)">eBerry<small style="display:block;font-weight:400;font-size:10.5px;opacity:.8;margin-top:1px">la empresa</small></button>
-        <button type="button" id="pagaRancheroBtn" aria-pressed="false" onclick="setAssignPaga(PAGA_RANCHERO)">\u2014<small style="display:block;font-weight:400;font-size:10.5px;opacity:.8;margin-top:1px">el ranchero</small></button>
+        <button type="button" id="pagaRancheroBtn" aria-pressed="false" onclick="setAssignPaga(PAGA_RANCHERO)">—<small style="display:block;font-weight:400;font-size:10.5px;opacity:.8;margin-top:1px">el ranchero</small></button>
       </div>
       <div id="pagaAviso" style="display:none;border:2px solid #c0392b;background:#fdecea;border-radius:10px;padding:12px;margin-top:11px">
-        <div style="font-family:'Bebas Neue',sans-serif;font-size:17px;color:#c0392b;letter-spacing:.5px;margin-bottom:4px">\u26a0\ufe0f Falta decir qui\u00e9n paga</div>
+        <div style="font-family:'Bebas Neue',sans-serif;font-size:17px;color:#c0392b;letter-spacing:.5px;margin-bottom:4px">⚠️ Falta decir quién paga</div>
         <div id="pagaAvisoTxt" style="font-size:13px;color:#333"></div>
       </div>
     </div>
@@ -1672,6 +1685,12 @@ body.readOnly [onclick*="openNewDay"]{display:none !important}
 .edit-act-group{background:#fff;color:#1a2b8c;border:1.5px solid #1a2b8c;border-radius:4px;padding:4px 8px;font-size:11px;font-weight:700;cursor:pointer;flex-shrink:0;margin-left:6px}
 .edit-act-group:hover{background:#1a2b8c;color:#fff}
 .add-row-big{background:#1a2b8c;color:#fff;padding:14px;border-radius:8px;font-weight:600;font-size:14px;cursor:pointer;text-align:center;width:100%;border:none;min-height:48px;margin-top:14px}
+/* V3_0_1_1: el boton de crear actividad se queda PEGADO abajo del encabezado aunque el
+   surquero baje la lista. Antes se pintaba al final y, al expandirse un acordeon, quedaba
+   hasta el fondo: "por una extrana razon como que no lo ven" (Serafin 2026-12-09).
+   --stickTop lo calcula _setStickyTop() leyendo la altura REAL del header, porque en modo
+   lectura el banner rojo lo empuja 56px hacia abajo. 62px es solo el respaldo. */
+.add-row-big.stick{position:sticky;top:var(--stickTop,62px);z-index:150;margin-top:0;margin-bottom:12px;box-shadow:0 4px 14px rgba(26,43,140,.38)}
 .add-row-sec{background:#28a745;color:#fff;padding:8px;border-radius:6px;font-weight:600;font-size:13px;cursor:pointer;text-align:center;width:100%;border:none;margin-top:8px}
 /* V20_126: tabla Resumen mejorado */
 .rsm-table{width:100%;border-collapse:collapse;background:#fff;border-radius:8px;overflow:hidden;box-shadow:0 1px 3px rgba(0,0,0,.06);font-size:13px;margin:10px 0}
@@ -1939,9 +1958,55 @@ body.readOnly [onclick*="openNewDay"]{display:none !important}
 <div class="ov" id="grpPickOv">
   <div class="md">
     <div class="mt">➕ Actividad Grupal</div>
-    <div class="ms">¿Qué actividad realizó el grupo?</div>
+    <div class="ms">Paso 1 de 2 &middot; ¿Qué actividad realizó el grupo?</div>
     <div id="grpPickList" style="display:flex;flex-direction:column;gap:10px;margin-bottom:16px"></div>
     <button class="mca" style="width:100%" onclick="gEl('grpPickOv').classList.remove('on')">Cancelar</button>
+  </div>
+</div>
+
+<!-- V3_0_1_2: confirmacion del check-in masivo. Cuadro PROPIO a proposito: los dialogos
+     nativos del navegador se quedan mudos en iPhone y se contestarian solos que "no". -->
+<div class="ov" id="ciTodosOv">
+  <div class="md">
+    <div class="mt">✅ Check-in a toda la cuadrilla</div>
+    <div class="ms" id="ciTodosMsg"></div>
+    <div style="background:var(--lt);border:1px solid var(--bd);border-radius:10px;padding:11px;font-size:12.5px;color:var(--dk);line-height:1.55;margin-bottom:14px">
+      🕐 Todos entran con la <b>hora de ahorita</b>.<br>
+      🔄 Tienes <b>5 minutos</b> para quitar a quien no vino, desde
+      <b>Trabajadores Activos Hoy</b> aquí mismo. Después pide PIN de admin.
+    </div>
+    <div style="display:flex;gap:9px">
+      <button class="mca" onclick="gEl('ciTodosOv').classList.remove('on')">Cancelar</button>
+      <button class="mok" id="ciTodosOk" onclick="ausCheckInTodos()"></button>
+    </div>
+  </div>
+</div>
+
+<!-- V3_0_1_2: paso 2 de la grupal - horario y a quienes. La tarjeta no existe todavia:
+     nace cuando el surquero toca CREAR, igual que en las individuales. -->
+<div class="ov" id="grpSelOv">
+  <div class="md">
+    <div class="mt">👥 ¿A quiénes se la creamos?</div>
+    <div class="ms">Paso 2 de 2 &middot; <b id="grpSelAct"></b></div>
+    <div style="display:flex;gap:8px;margin-bottom:4px">
+      <div style="flex:1">
+        <label for="grpSelIni" style="display:block;font-size:11px;color:var(--gr);font-weight:700;margin-bottom:3px">Inicio</label>
+        <input type="time" id="grpSelIni" onchange="renderGrpSel()" style="width:100%;padding:10px;border:1.5px solid var(--bd);border-radius:8px;font-family:'DM Sans',sans-serif;font-size:16px;min-height:44px">
+      </div>
+      <div style="flex:1">
+        <label for="grpSelFin" style="display:block;font-size:11px;color:var(--gr);font-weight:700;margin-bottom:3px">Fin</label>
+        <input type="time" id="grpSelFin" onchange="renderGrpSel()" style="width:100%;padding:10px;border:1.5px solid var(--bd);border-radius:8px;font-family:'DM Sans',sans-serif;font-size:16px;min-height:44px">
+      </div>
+    </div>
+    <div style="font-size:11px;color:var(--gr);margin-bottom:8px">Con el horario puesto, la lista esconde a quien ya esté ocupado a esa hora. Se puede cambiar después dentro de la tarjeta.</div>
+    <div style="display:flex;gap:8px;margin-bottom:2px">
+      <button type="button" onclick="grpSelAll(1)" style="flex:1;background:var(--gp);border:1.5px solid var(--g2);color:var(--g);border-radius:8px;padding:9px;font-family:'DM Sans',sans-serif;font-size:12.5px;font-weight:700;cursor:pointer;min-height:44px">✓ Seleccionar todos</button>
+      <button type="button" onclick="grpSelAll(0)" style="flex:1;background:var(--gp);border:1.5px solid var(--g2);color:var(--g);border-radius:8px;padding:9px;font-family:'DM Sans',sans-serif;font-size:12.5px;font-weight:700;cursor:pointer;min-height:44px">Ninguno</button>
+    </div>
+    <div id="grpSelCount" style="text-align:center;font-size:12px;color:var(--gr);font-weight:600;padding:7px 0"></div>
+    <div id="grpSelRows" style="max-height:42vh;overflow-y:auto;margin-bottom:10px"></div>
+    <button type="button" id="grpSelCta" onclick="grpSelCrear()" style="width:100%;background:var(--g);color:#fff;border:none;border-radius:10px;padding:14px;font-family:'DM Sans',sans-serif;font-size:15.5px;font-weight:700;cursor:pointer;min-height:52px;margin-bottom:8px"></button>
+    <button class="mca" style="width:100%" onclick="closeGrpSel()">Cancelar</button>
   </div>
 </div>
 
@@ -2056,6 +2121,10 @@ body.readOnly [onclick*="openNewDay"]{display:none !important}
   <div style="font-size:13px;color:var(--gr);margin-bottom:11px">Toca <b>✅ Check-in cuadrilla</b> en Parámetros para registrar trabajadores.</div>
   <!-- Vista única: actividades del día (acordeón por actividad) -->
   <div class="banner" id="banner"></div>
+  <!-- V3_0_1_1: este boton se pintaba DENTRO de #wlist y al final de todo. Ahora vive
+       aqui, estatico y pegado. Fuera de #wlist a proposito: ese div es un grid de varias
+       columnas y un hijo con position:sticky adentro quedaria encerrado en la columna 1. -->
+  <button class="add-row-big stick" onclick="openAssignManyModal()">📋 CREAR ACTIVIDAD DE LABOR</button>
   <div id="wlist" class="resp-grid resp-grid-workers"></div>
   <!-- V20_91_01: botón Cerrar día (check-out global) — solo visible si hay workers y aún no se ha cerrado -->
   <div id="checkOutDiaWrap" style="margin-top:18px"></div>
@@ -2065,15 +2134,15 @@ body.readOnly [onclick*="openNewDay"]{display:none !important}
 <div class="pg" id="p2">
   <div style="font-family:'Bebas Neue',sans-serif;font-size:22px;letter-spacing:1px;margin-bottom:3px">Actividades Grupales</div>
   <div style="font-size:13px;color:var(--gr);margin-bottom:14px">Actividades compartidas entre varios trabajadores</div>
+  <!-- V3_0_1_1: subio y tomo el mismo estilo que el de individuales. Serafin: "en las
+       actividades grupales tambien va a estar pegado arriba? porque me gustaria que si". -->
+  <button class="add-row-big stick" onclick="showGrpPicker()">👥 CREAR ACTIVIDAD GRUPAL</button>
   <div id="grpActList" class="resp-grid resp-grid-grupales"></div>
   <div id="grpEmpty" style="text-align:center;padding:50px 20px;color:var(--gr)">
     <div style="font-size:40px;margin-bottom:12px">👥</div>
     <div style="font-size:15px;font-weight:600;margin-bottom:6px">Sin actividades grupales</div>
-    <div style="font-size:13px">Agrega una actividad si el grupo trabajó en algo compartido</div>
+    <div style="font-size:13px">Toca <b>CREAR ACTIVIDAD GRUPAL</b> aquí arriba si el grupo trabajó en algo compartido</div>
   </div>
-  <button onclick="showGrpPicker()" style="width:100%;padding:14px;border:2px dashed var(--g2);border-radius:10px;background:none;color:var(--g);font-family:'DM Sans',sans-serif;font-size:14px;font-weight:700;cursor:pointer;margin-top:8px;display:flex;align-items:center;justify-content:center;gap:8px">
-    ＋ Agregar actividad grupal
-  </button>
   <!-- Hidden compatibility inputs -->
   <input type="hidden" id="cajasTotal" data-save value=""><input type="hidden" id="cajasPrecio" data-save value="0.80">
   <input type="hidden" id="cajasIni" data-save value=""><input type="hidden" id="cajasFin" data-save value="">
@@ -2124,6 +2193,8 @@ body.readOnly [onclick*="openNewDay"]{display:none !important}
     <div class="ct">👥 Trabajadores Activos Hoy <span id="activeWorkersCount" style="color:#666;font-weight:normal">(0)</span></div>
     <div id="activeWorkersList"></div>
   </div>
+  <!-- V3_0_1_2: boton "check in a todos". Lo llena renderAusencias con el conteo real. -->
+  <div id="ausBulkSlot"></div>
   <div id="ausenciasList" class="resp-grid resp-grid-ausencias"></div>
   <div id="ausenciasEmpty" style="text-align:center;padding:40px 20px;color:var(--gr)">
     <div style="font-size:40px;margin-bottom:12px">✅</div>
@@ -4530,7 +4601,12 @@ function _renderUndoLink(id){
   var until = w.canUndoUntil || 0;
   var remaining = Math.ceil((until - Date.now())/1000);
   if(remaining > 0){
-    slot.innerHTML = '<a href="#" onclick="_undoWorker('+id+');return false;" style="color:var(--gr);font-size:11px;text-decoration:underline">🔄 Deshacer ('+remaining+'s)</a>';
+    // V3_0_1_2: con la ventana de 5 min del check-in masivo, "(300s)" no se lee.
+    // Arriba de 99 segundos se muestra como m:ss.
+    var _txt = (remaining > 99)
+      ? (Math.floor(remaining/60) + ':' + (remaining%60 < 10 ? '0' : '') + (remaining%60))
+      : (remaining + 's');
+    slot.innerHTML = '<a href="#" onclick="_undoWorker('+id+');return false;" style="color:var(--gr);font-size:11px;text-decoration:underline">🔄 Deshacer ('+_txt+')</a>';
   } else {
     slot.innerHTML = '';
   }
@@ -5558,12 +5634,46 @@ function closeHorObl(){ var ov=gEl('horOblOv'); if(ov) ov.classList.remove('on')
 
 // checkHorarioBeforeAdd: se llama ANTES de agregar otro trabajador
 // Valida que el último trabajador ya tenga horario en sus actividades
+// V3_0_2_0: SIN exenciones. VarMil (busero) y VarExt (extra) se saltan el HORARIO porque
+// no se pagan por tiempo, pero su trabajo SI se lo cobramos a alguien: en la hoja de
+// Atlantic del 5-dic el Bus Driver ya traia su 1. Para exentarlas, poner esto en true.
+var _PAGA_EXENTA_COMO_HORARIO = false;
+function _pagaExenta(a){
+  if(!_PAGA_EXENTA_COMO_HORARIO) return false;
+  try { return _actNoHorario(a); } catch(e){ return false; }
+}
+// Gemela de validateWorkerHasHorario: TODA actividad debe decir quien paga.
+function validateWorkerHasPaga(worker){
+  if(!worker || !worker.acts || !worker.acts.length) return {ok:true};
+  for(var i=0;i<worker.acts.length;i++){
+    var a = worker.acts[i]; if(!a) continue;
+    if(_pagaExenta(a)) continue;
+    if(!a.paga){
+      return {ok:false, actName: a.esName || a._actEs || ('Actividad #'+(i+1))};
+    }
+  }
+  return {ok:true};
+}
+function openPagaObl(nombreAct, nombreWorker){
+  var t = gEl('pagaOblTxt');
+  if(t){
+    t.innerHTML = (nombreWorker ? ('<b>'+esc(nombreWorker)+'</b><br>') : '')
+      + 'Marca si <b>' + esc(nombreAct || 'la actividad') + '</b> la paga <b>eBerry</b> '
+      + 'o la paga <b>' + esc(_pagaNombreRancho()) + '</b> para poder continuar.';
+  }
+  var ov = gEl('pagaOblOv'); if(ov) ov.classList.add('on');
+}
+function closePagaObl(){ var ov=gEl('pagaOblOv'); if(ov) ov.classList.remove('on'); }
+
 function checkHorarioBeforeAdd(){
   if(!workers || !workers.length) return true;
   var last=workers[workers.length-1];
   if(!last || !last.acts || !last.acts.length) return true;
   var r=validateWorkerHasHorario(last);
   if(!r.ok){ openHorObl(); return false; }
+  // V3_0_2_0: la marca de quien paga viaja en la MISMA cadena que el horario.
+  var rp=validateWorkerHasPaga(last);
+  if(!rp.ok){ openPagaObl(rp.actName, last.name); return false; }
   // V20_31: validar translapes antes de agregar otro worker
   var ov=checkOverlapsInWorker(last);
   if(!ov.ok){ openOverlap(ov, last.name); return false; }
@@ -8538,7 +8648,7 @@ function doAddConfirmed(name, empNum){
   var w={id:wid++,name:name,empNum:_empNum,contractRate:_cRate,open:true,acts:[],totalPay:0,
     role:'trabajador', checkInTime:'', checkInTs:0, checkInLocked:false,
     checkOutTime:'', checkOutLocked:false,
-    canUndoUntil: Date.now() + 60000};
+    canUndoUntil: Date.now() + (_bulkCheckIn ? _BULK_UNDO_MS : 60000)};
   workers.push(w);
   // V20_91_02: arrancar ticker para countdown del undo (autopagable cuando ya no hay timers activos)
   if(typeof _startUndoTicker === 'function') _startUndoTicker();
@@ -8570,16 +8680,21 @@ function doAddConfirmed(name, empNum){
   gEl('wlist').appendChild(mkCard(w,workers.length-1));
   updParts();
   // Psi: toast with face thumbnail if available
-  if(_empNum && faceThumbnailMap[_empNum]){
-    toastWithPhoto('✓ '+name+' agregado', faceThumbnailMap[_empNum]);
-  } else {
-    toast('✓ '+name+' agregado');
-  }
-  autoSave();
-  setTimeout(function(){ window.scrollTo({top:document.body.scrollHeight,behavior:'smooth'}); },80);
-  if(workers.length>=2){
-    var pat=detPat();
-    if(pat){ setTimeout(function(){ showCp(workers.length-1,pat); },400); }
+  // V3_0_1_2: con el boton "CHECK IN A TODOS" esto corre 30 veces seguidas. Sin este
+  // guard serian 30 toasts encimados, 30 brincos al fondo de la pagina y el modal de
+  // "copiar patron" abriendose a media carga. El aviso y el guardado los da ausCheckInTodos.
+  if(!_bulkCheckIn){
+    if(_empNum && faceThumbnailMap[_empNum]){
+      toastWithPhoto('✓ '+name+' agregado', faceThumbnailMap[_empNum]);
+    } else {
+      toast('✓ '+name+' agregado');
+    }
+    autoSave();
+    setTimeout(function(){ window.scrollTo({top:document.body.scrollHeight,behavior:'smooth'}); },80);
+    if(workers.length>=2){
+      var pat=detPat();
+      if(pat){ setTimeout(function(){ showCp(workers.length-1,pat); },400); }
+    }
   }
   // V20_91_14: si el alta vino del bottom-sheet, reabrirlo para registrar al siguiente
   // V20_134_b1: deshabilitado por defecto (Serafin pidio velocidad de captura — cámara viva, sheet NO reabre).
@@ -8677,7 +8792,11 @@ function addAct(wid_){
     _unitPrice: _defAct45 && _defAct45.p != null ? _defAct45.p : 0,
     _variable: _defAct45 ? (_defAct45.variable||'') : '',
     p: _defAct45 ? _defAct45.p : 0,
-    lonches: [{ini:'12:00', fin:'12:30'}] // V1_0_0_6: lonche POR ACTIVIDAD (default 12:00-12:30, editable/quitable, soporta varios)
+    lonches: [{ini:'12:00', fin:'12:30'}], // V1_0_0_6: lonche POR ACTIVIDAD (default 12:00-12:30, editable/quitable, soporta varios)
+    // V3_0_2_0: el campo ni existia por esta puerta. Se hereda del renglon anterior del
+    // mismo trabajador (lo mas comun con mucho es que el dia entero lo pague el mismo),
+    // y si no hay anterior nace vacio: el recuadro rojo del renglon lo pide.
+    paga: (ai > 0 && w.acts[ai-1]) ? (w.acts[ai-1].paga || '') : ''
   });
   mkActRow(wid_,ai);
   autoSave();
@@ -8817,6 +8936,10 @@ function mkActRow(wid_,ai,_cont){
   // V2_0_0_27: Medida (col Q) y Detalle (col R) — el tercer camino de captura.
   try { _medIndRender(div, act, wid_, ai); }
   catch(eMI){ console.warn('[V2_0_0_27] medida en tarjeta:', eMI && eMI.message); }
+  // V3_0_2_0: ¿quien paga? Aqui es donde se marca cuando la actividad NO nacio del
+  // modal "Asignar a varios" (boton + Agregar, cambio de actividad, copiar patron).
+  try { _pagaIndRender(div, wid_, ai); }
+  catch(ePI){ console.warn('[V3_0_2_0] paga en tarjeta:', ePI && ePI.message); }
   var sb=document.createElement('div'); sb.className='sub'; sb.id='sb'+wid_+'_'+ai; sb.style.display='none';
   div.appendChild(sb);
   cont.appendChild(div);
@@ -9320,7 +9443,11 @@ function chAct(wi,ai,nai){
   }
   // V20_28: al cambiar actividad, limpiar a.inputs (fix frontend/QA — inputs de act viejo no son válidos para nuevo)
   // V20_76: limpia bloques también al cambiar actividad
-  w.acts[ai]={ai:nai,esName:actName,tipo:actTipo,qty:'',ini:preservedIni,fin:'',showTime:preservedShowTime,pay:0,finca:prevFinca,inputs:{},bloques:[{pies:'',surcos:''}],_iniLocked:preservedIniLocked};
+  // V3_0_2_0: este reemplazo del objeto BORRABA la marca de quien paga sin avisar. Se
+  // conserva igual que se conservan la hora y la finca; si el trabajo cambia de pagador,
+  // el recuadro del renglon sigue ahi para corregirlo.
+  var preservedPaga = (w.acts[ai] && w.acts[ai].paga) ? w.acts[ai].paga : '';
+  w.acts[ai]={ai:nai,esName:actName,tipo:actTipo,qty:'',ini:preservedIni,fin:'',showTime:preservedShowTime,pay:0,finca:prevFinca,inputs:{},bloques:[{pies:'',surcos:''}],_iniLocked:preservedIniLocked,paga:preservedPaga};
   // V2_0_0_16: mismo trato que en "Asignar a varios" — si al cambiar la actividad resulta ser la
   // del busero y el odometro ya esta cerrado, las millas entran solas. Se llama al final de la
   // funcion (ver abajo), cuando el act ya quedo armado con su metadata.
@@ -9439,7 +9566,9 @@ function detPat(){
       var key = a.ai + '_' + fincaNorm + '_' + timeKey;
       if(!seen[key]){
         seen[key]=true;
-        pat.push({ai:a.ai,ini:a.ini||'',fin:a.fin||'',showTime:a.showTime||false,qty:'',pay:0,finca:a.finca||''});
+        // V3_0_2_0: el patron tambien lleva quien paga. Es el mismo patron: si Juan hizo
+        // esa actividad pagada por el rancho, Marcelo la hizo igual.
+        pat.push({ai:a.ai,ini:a.ini||'',fin:a.fin||'',showTime:a.showTime||false,qty:'',pay:0,finca:a.finca||'',paga:a.paga||''});
       }
     }
   }
@@ -9471,7 +9600,7 @@ function saAll(){ var all=true; for(var i=0;i<pcp.sel.length;i++){if(!pcp.sel[i]
 function okCopy(){
   if(!pcp)return; var wi=pcp.wi,w=workers[wi];
   w.acts=[];
-  for(var i=0;i<pcp.pat.length;i++){ if(pcp.sel[i]){ var _pa=pcp.pat[i]; var _pact=_pa.ai>=0&&_pa.ai<ACTS.length?ACTS[_pa.ai]:null; w.acts.push({localRowId:_genRowId(),ai:_pa.ai,esName:_pact?_pact.es:'',tipo:_pact?_pact.tipo:'',qty:'',ini:_pa.ini,fin:_pa.fin,showTime:_pa.showTime,pay:0,finca:_pa.finca||gVal('finca')}); }}
+  for(var i=0;i<pcp.pat.length;i++){ if(pcp.sel[i]){ var _pa=pcp.pat[i]; var _pact=_pa.ai>=0&&_pa.ai<ACTS.length?ACTS[_pa.ai]:null; w.acts.push({localRowId:_genRowId(),ai:_pa.ai,esName:_pact?_pact.es:'',tipo:_pact?_pact.tipo:'',qty:'',ini:_pa.ini,fin:_pa.fin,showTime:_pa.showTime,pay:0,finca:_pa.finca||gVal('finca'),paga:_pa.paga||''}); }} // V3_0_2_0: + paga
   w.open=true;
   var cont=gEl('ac'+w.id); if(cont){ cont.innerHTML=''; for(var i=0;i<w.acts.length;i++) mkActRow(w.id,i); }
   var c=gEl('wc'+w.id); if(c)c.classList.add('op');
@@ -10963,13 +11092,13 @@ function renderWlistByActivity(){
   var cont = gEl('wlist'); if(!cont) return;
   var groups = buildActViewGroups();
   if(!workers.length){
-    cont.innerHTML = '<div class="wlist-empty"><div class="e-ico">👥</div><div class="e-tit">Sin trabajadores</div><div class="e-txt">Usa <b>Check-in cuadrilla</b> en Parámetros para registrarlos.</div></div>'
-      + '<button class="add-row-big" onclick="openAssignManyModal()">➕ Asignar actividad a varios</button>';
+    // V3_0_1_1: el boton ya es estatico arriba de #wlist; aqui solo va el mensaje.
+    cont.innerHTML = '<div class="wlist-empty"><div class="e-ico">👥</div><div class="e-tit">Sin trabajadores</div><div class="e-txt">Usa <b>Check-in cuadrilla</b> en Parámetros para registrarlos.</div></div>';
     return;
   }
   if(!groups.length){
-    cont.innerHTML = '<div class="wlist-empty"><div class="e-ico">📂</div><div class="e-tit">Sin actividades capturadas</div><div class="e-txt">Toca el botón de abajo para asignar la misma actividad a varios trabajadores a la vez.</div></div>'
-      + '<button class="add-row-big" onclick="openAssignManyModal()">➕ Asignar actividad a varios</button>';
+    // V3_0_1_1: el boton subio, asi que el texto ya no puede decir "de abajo".
+    cont.innerHTML = '<div class="wlist-empty"><div class="e-ico">📂</div><div class="e-tit">Sin actividades capturadas</div><div class="e-txt">Toca <b>CREAR ACTIVIDAD DE LABOR</b> aquí arriba para asignarle la misma actividad a varios trabajadores de un jalón.</div></div>';
     return;
   }
   var html = '';
@@ -11076,11 +11205,29 @@ function renderWlistByActivity(){
     html += '  </div>';
     html += '</div>';
   }
-  html += '<button class="add-row-big" onclick="openAssignManyModal()">➕ Asignar actividad a varios</button>';
+  // V3_0_1_1: aqui estaba el append que mandaba el boton al fondo de la pagina.
   cont.innerHTML = html;
 }
 
+// V3_0_1_1: el boton pegado necesita saber DONDE termina el encabezado. No se puede
+// hardcodear: en modo lectura el banner rojo empuja el header 56px hacia abajo, y la
+// altura cambia segun el ancho (el header envuelve sus badges en pantalla chica).
+function _setStickyTop(){
+  try{
+    var h = document.querySelector('header'); if(!h) return;
+    var t = parseInt((window.getComputedStyle(h).top || '0'), 10) || 0;
+    var px = (h.offsetHeight || 0) + t;
+    if(px > 0) document.documentElement.style.setProperty('--stickTop', px + 'px');
+  }catch(e){ console.warn('[V3_0_1_1] _setStickyTop', e); }
+}
+try{
+  window.addEventListener('resize', _setStickyTop);
+  window.addEventListener('orientationchange', function(){ setTimeout(_setStickyTop, 250); });
+  setTimeout(_setStickyTop, 300);
+}catch(e){}
+
 function toggleAccAct(el){
+  try{ _setStickyTop(); }catch(e){}
   var p = el.parentNode;
   p.classList.toggle('open');
   var arrow = el.querySelector('.acc-arrow');
@@ -11553,6 +11700,22 @@ function _saveEditedActivityGroup(){
   // V1_0_0_74: VarMil/VarExt/Extra no requieren reloj — permitir horario en blanco también al EDITAR.
   var _noHorEdit = _actNoHorario({_variable: newAct.variable, tipo: newAct.tipo, _payType: newAct.payType, ai: newAi});
   if((!newIni || !newFin) && !_noHorEdit){ toast && toast('⚠️ Captura horario inicio y fin'); return; }
+  // V3_0_2_0: ESTA era la puerta mas probable de la hoja de Atlantic del 5-dic. El
+  // recuadro si salia en el modal, pero dejarlo en blanco guardaba igual, y como la
+  // edicion toca a TODO el grupo, una sola accion dejaba a las 26 personas sin marca.
+  // Mismo guard que confirmAssignMany, palabra por palabra.
+  if(!_assignPaga && !_pagaExenta({_variable: newAct.variable, tipo: newAct.tipo, _payType: newAct.payType, ai: newAi})){
+    var _pae = gEl('pagaAviso'), _pte = gEl('pagaAvisoTxt'), _pwe = gEl('pagaWrap');
+    if(_pte) _pte.innerHTML = 'Antes de guardar <b>' + esc(newAct.es || '') + '</b>, dime si la paga '
+      + '<b>eBerry</b> o la paga <b>' + esc(_pagaNombreRancho()) + '</b>.';
+    if(_pae) _pae.style.display = '';
+    if(_pwe){
+      _pwe.style.border = '1.5px solid #c0392b';
+      _pwe.style.background = '#fdecea';
+      try { _pwe.scrollIntoView({block:'nearest'}); } catch(e){}
+    }
+    return;
+  }
   // V20_187: construir lista de shifts (T1 + extras del modal) al GUARDAR la edición.
   var _newShifts = [{ini: newIni, fin: newFin}];
   for(var _esx=0; _esx<_assignExtraShifts.length; _esx++){
@@ -11797,7 +11960,9 @@ function _pagaEtiqueta(cod){
 function renderAssignPaga(){
   var be = gEl('pagaEmpresaBtn'), br = gEl('pagaRancheroBtn'), wrap = gEl('pagaWrap');
   if(!be || !br) return;
-  br.innerHTML = esc(_pagaNombreRancho()) + '<small>el ranchero</small>';
+  // V3_0_1_0: el <small> se repintaba SIN style, perdia el display:block y quedaba
+  // "Thomas farmsel ranchero" de corrido. Reportado por Serafin 2026-12-09.
+  br.innerHTML = esc(_pagaNombreRancho()) + '<small style="' + _pagaSmallCss + '">el ranchero</small>';
   var on = 'border-color:#1a2b8c;background:#1a2b8c;color:#fff';
   var onR = 'border-color:#2e7d4f;background:#2e7d4f;color:#fff';
   var off = 'border-color:#dee2e6;background:#fff;color:#666';
@@ -11814,6 +11979,9 @@ function renderAssignPaga(){
   var cod = gEl('pagaCod');
   if(cod) cod.textContent = _assignPaga || '\u2014';
 }
+// V3_0_1_0: el mismo estilo que ya trae el <small> del boton de eBerry en el HTML.
+// Vive aqui para que renderAssignPaga no lo pierda al repintar el del ranchero.
+var _pagaSmallCss = 'display:block;font-weight:400;font-size:10.5px;opacity:.8;margin-top:1px';
 var _pagaBtnBase = 'flex:1;padding:12px 8px;border:1.5px solid;border-radius:9px;'
   + 'font-family:inherit;font-size:14px;font-weight:700;cursor:pointer;min-height:48px;text-align:center;';
 function setAssignPaga(v){
@@ -12359,6 +12527,59 @@ function _medIndRender(div, act, wi, ai){
   caja.style.cssText = 'margin-top:8px;padding:9px;border:1.5px solid #d8a13a;border-radius:9px;background:#fffdf6';
   caja.innerHTML = h;
   div.appendChild(caja);
+}
+
+/* ============================================================
+   V3_0_2_0 - el recuadro "quien paga" DENTRO del renglon de la actividad
+   ============================================================
+   Sin esto, las puertas que capturan en vivo (+ Agregar actividad, cambiar la actividad,
+   copiar patron) no tenian NINGUN lugar donde marcarla: trabarlas habria dejado al
+   surquero sin salida. Mismo patron que la caja de Medida (_medIndRender), que se inyecta
+   al final de mkActRow. */
+function _pagaIndRender(div, wi, ai){
+  if(!div) return;
+  var w = getW(wi); if(!w || !w.acts || !w.acts[ai]) return;
+  var a = w.acts[ai];
+  if(_pagaExenta(a)) return;
+  var v = a.paga || '';
+  var base = 'flex:1;padding:10px 6px;border:1.5px solid;border-radius:8px;font-family:inherit;'
+           + 'font-size:13px;font-weight:700;cursor:pointer;min-height:44px;text-align:center;';
+  var onE = 'border-color:#1a2b8c;background:#1a2b8c;color:#fff';
+  var onR = 'border-color:#2e7d4f;background:#2e7d4f;color:#fff';
+  var off = 'border-color:#dee2e6;background:#fff;color:#666';
+  var bd  = (v==='1') ? '1.5px solid #1a2b8c' : ((v==='2') ? '1.5px solid #2e7d4f' : '2px solid #c0392b');
+  var bg  = (v==='1') ? '#eaecf7' : ((v==='2') ? '#e8f5ee' : '#fdecea');
+  var h = '<div style="font-size:10px;font-weight:700;color:#666;text-transform:uppercase;letter-spacing:.4px;margin-bottom:6px;display:flex;gap:6px">'
+        + '<span>💵 ¿Quién paga?</span>'
+        + '<span style="margin-left:auto;font-family:\'Bebas Neue\',sans-serif;font-size:15px;letter-spacing:2px;color:'
+        + ((v==='1')?'#1a2b8c':((v==='2')?'#2e7d4f':'#c0392b')) + '">' + (v || '—') + '</span></div>'
+        + '<div style="display:flex;gap:7px">'
+        + '<button type="button" onclick="setIndPaga(' + wi + ',' + ai + ',\'1\')" style="' + base + (v==='1'?onE:off) + '">eBerry</button>'
+        + '<button type="button" onclick="setIndPaga(' + wi + ',' + ai + ',\'2\')" style="' + base + (v==='2'?onR:off) + '">' + esc(_pagaNombreRancho()) + '</button>'
+        + '</div>';
+  var caja = document.createElement('div');
+  caja.id = 'pagaInd' + wi + '_' + ai;
+  caja.style.cssText = 'margin-top:8px;padding:9px;border:' + bd + ';border-radius:9px;background:' + bg;
+  caja.innerHTML = h;
+  div.appendChild(caja);
+}
+function setIndPaga(wi, ai, v){
+  var w = getW(wi); if(!w || !w.acts || !w.acts[ai]) return;
+  w.acts[ai].paga = v;
+  // Se repinta solo la caja, para no cerrar el renglon ni perder lo que este tecleando.
+  // OJO: hay que devolverla a SU lugar. Si solo se vuelve a agregar al final, se brinca
+  // abajo del renglon del pago (#sb), que recalc hace visible en cuanto hay horas o
+  // cantidad — y la caja bailaba cada vez que el surquero tocaba un boton.
+  var caja = gEl('pagaInd' + wi + '_' + ai);
+  if(caja && caja.parentNode){
+    var padre = caja.parentNode;
+    var sigue = caja.nextSibling;
+    padre.removeChild(caja);
+    var tmp = document.createElement('div');
+    _pagaIndRender(tmp, wi, ai);
+    if(tmp.firstChild) padre.insertBefore(tmp.firstChild, sigue);
+  }
+  autoSave();
 }
 
 // HTML de la caja dentro de la tarjeta grupal ('' si el MASTER no definió Q ni R)
@@ -16899,13 +17120,17 @@ function showGrpPicker(){
     btn.innerHTML='<div style="font-size:15px;font-weight:700;color:var(--dk)">'+(icons[ct]||'🌿')+' '+esc(act.es)+'</div>'
       +'<div style="font-size:11px;color:var(--gr);margin-top:3px">'+esc(desc)+'</div>'; // V9
     // V20_78: pasar origIdx (no i del loop filtrado) para que addGrpAct encuentre la actividad correcta
-    (function(idx){ btn.addEventListener('click',function(){ addGrpAct(idx); }); })(origIdx);
+    // V3_0_1_2: antes esto creaba la grupal de golpe (tarjeta vacia). Ahora abre el paso 2
+    // para escoger horario y gente, y la tarjeta nace hasta que el surquero confirma.
+    (function(idx){ btn.addEventListener('click',function(){ openGrpSel(idx); }); })(origIdx);
     list.appendChild(btn);
   }
   gEl('grpPickOv').classList.add('on');
 }
 
-function addGrpAct(gai){
+// V3_0_1_2: preParts/preIni/preFin los manda el paso 2 (openGrpSel). Siguen siendo
+// opcionales: si alguien llama addGrpAct(gai) a secas, se comporta igual que siempre.
+function addGrpAct(gai, preParts, preIni, preFin){
   // V20_110 FASE A: persistir esName + payType + unitPrice en la grupal misma
   // para resolver por nombre si MASTER cambia orden (paralelo a esName en individuales).
   var _gact = (typeof GRUPAL_ACTS !== 'undefined' && GRUPAL_ACTS && GRUPAL_ACTS[gai]) ? GRUPAL_ACTS[gai] : null;
@@ -16913,6 +17138,10 @@ function addGrpAct(gai){
   var _initVars = {inputs: {}}; // V20_177: motor data-driven inputs object
   _initVars.lonches = [{ini:'12:00',fin:'12:30'}]; // V1_0_0_6: lonche por actividad grupal (default 12:00-12:30, editable, varios)
   _initVars.paga = ''; // V3_0_0_1: sin marcar, igual que las individuales (ningun default)
+  // V3_0_1_2: el horario que el surquero puso en el paso 2. Se puede cambiar despues
+  // dentro de la tarjeta, como siempre (setGrpVar revalida translapes al cambiarlo).
+  if(preIni) _initVars.ini = preIni;
+  if(preFin) _initVars.fin = preFin;
   if(_gact && (typeof grpCalcType === 'function') && grpCalcType(_gact) === 'cajas'){
     _initVars.precioC = parseFloat(_gact.p) || 0;
   }
@@ -16928,12 +17157,27 @@ function addGrpAct(gai){
     _actEs: _gact ? (_gact.es || '') : '',
     _payType: _gact ? (_gact.payType || _gact.tipo || '') : '',
     _unitPrice: _gact ? (parseFloat(_gact.p) || 0) : 0,
-    participantes: [],
+    participantes: (preParts && preParts.length) ? preParts.slice() : [],
     vars: _initVars,
     open: true
   });
   gEl('grpPickOv').classList.remove('on');
-  renderGrpActs(); autoSave();
+  renderGrpActs();
+  // V3_0_1_2: si nacio con gente, hay que calcularle el pago y refrescar los totales,
+  // que es justo lo que hace togGrpPart cada vez que se palomea a alguien.
+  var _giNuevo = grpActs.length - 1;
+  if(preParts && preParts.length){
+    try{ calcGrpAct(_giNuevo); }catch(_e1){ console.warn('[V3_0_1_2] calcGrpAct', _e1); }
+    try{ updParts(); }catch(_e2){}
+  }
+  // y llevarlo a la tarjeta recien creada, que ya nace abierta
+  try{
+    setTimeout(function(){
+      var _c = gEl('ga' + _giNuevo);
+      if(_c && _c.scrollIntoView) _c.scrollIntoView({behavior:'smooth', block:'start'});
+    }, 120);
+  }catch(_e3){}
+  autoSave();
 }
 
 function removeGrpAct(gi){
@@ -17023,11 +17267,35 @@ function _grpsSinPaga(){
     var g = grpActs[i]; if(!g) continue;
     if(!(g.vars && g.vars.paga)) out.push(g.esName || (g.vars && g.vars._actEs) || ('Grupal #'+(i+1)));
   }
+  // V3_0_2_0: ANTES esta red solo recorria grpActs. Por eso la hoja de Atlantic del 5-dic
+  // salio con dos columnas individuales en blanco sin que nada avisara: a las individuales
+  // no las miraba nadie. Se listan por nombre de actividad (sin repetir), no por persona,
+  // porque 26 renglones iguales no le dicen nada al surquero.
+  // Defensivo a proposito: esta funcion corre JUSTO antes del PDF y del envio. Si por un
+  // race de arranque `workers` no estuviera, un throw aqui trabaria las dos cosas. Mismo
+  // criterio que el guard de buildAnalisis (V9-FIX2).
+  if(typeof workers === 'undefined' || !workers) return out;
+  var vistas = {};
+  for(var wi=0; wi<workers.length; wi++){
+    var w = workers[wi]; if(!w || !w.acts) continue;
+    for(var ai=0; ai<w.acts.length; ai++){
+      var a = w.acts[ai]; if(!a) continue;
+      if(_pagaExenta(a)) continue;
+      if(a.paga) continue;
+      var nm = a.esName || a._actEs || ('Actividad #'+(ai+1));
+      if(vistas[nm]) continue;
+      vistas[nm] = 1;
+      out.push(nm);
+    }
+  }
   return out;
 }
 function _chequeoPagaGrp(seguir, queHace){
   if(_readOnlyMode) return true;
-  if(_pgOK) return true;
+  // V3_0_2_0: antes esta bandera quedaba prendida para SIEMPRE: un solo "continuar asi de
+  // todos modos" apagaba el aviso el resto del dia, hasta para lo capturado despues.
+  // Ahora se consume: vale para la accion que el surquero acaba de autorizar y nada mas.
+  if(_pgOK){ _pgOK = false; return true; }
   var faltan = _grpsSinPaga();
   if(!faltan.length) return true;
   _pgSeguir = seguir;
@@ -17746,6 +18014,141 @@ function renderGrpPart(gi){
   el.innerHTML = any ? h : '<span style="color:var(--gr);font-size:12px">Agrega trabajadores primero</span>';
 }
 
+/* ============================================================
+   V3_0_1_2 - PASO 2 DE LA GRUPAL: horario + a quienes
+   ============================================================
+   Antes: escoger actividad creaba la tarjeta vacia y el surquero iba picando nombres
+   adentro, sin un boton que cerrara la operacion. Serafin: "como que se los confunde a
+   los surqueros, no lo dicen pero veo su expresion".
+   Ahora se palomea aqui y la tarjeta nace completa, igual que en las individuales.
+   OJO: la grupal NO existe todavia mientras este cuadro esta abierto. Nada se guarda
+   hasta que se toca CREAR; si cancela, no queda basura en grpActs. */
+var _grpSelGai = -1;     // indice en GRUPAL_ACTS de la actividad escogida en el paso 1
+var _grpSelIds = {};     // { workerId: 1 } de los palomeados
+
+function openGrpSel(gai){
+  var act = (typeof GRUPAL_ACTS !== 'undefined' && GRUPAL_ACTS[gai]) ? GRUPAL_ACTS[gai] : null;
+  if(!act){ toast('⚠️ No encontré esa actividad'); return; }
+  if(!workers || !workers.length){
+    toast('⚠️ Primero registra a la cuadrilla con Check-in');
+    return;
+  }
+  _grpSelGai = gai;
+  _grpSelIds = {};
+  try{ gEl('grpPickOv').classList.remove('on'); }catch(e){}
+  var nm = gEl('grpSelAct'); if(nm) nm.textContent = act.es || '';
+  // El horario del dia que ya trae Parametros, como sugerencia (igual que la finca).
+  try{
+    var hi = gEl('grpSelIni'), hf = gEl('grpSelFin');
+    if(hi) hi.value = (typeof gVal === 'function' ? (gVal('hEnt') || '') : '');
+    if(hf) hf.value = (typeof gVal === 'function' ? (gVal('hSal') || '') : '');
+  }catch(e){}
+  renderGrpSel();
+  var ov = gEl('grpSelOv'); if(ov) ov.classList.add('on');
+}
+
+function closeGrpSel(){
+  var ov = gEl('grpSelOv'); if(ov) ov.classList.remove('on');
+  _grpSelGai = -1; _grpSelIds = {};
+}
+
+function grpSelTog(wid_){
+  if(_grpSelIds[wid_]) delete _grpSelIds[wid_];
+  else _grpSelIds[wid_] = 1;
+  renderGrpSel();
+}
+
+function grpSelAll(v){
+  _grpSelIds = {};
+  if(v){
+    var ini = _grpSelHora('grpSelIni'), fin = _grpSelHora('grpSelFin');
+    for(var i=0;i<workers.length;i++){
+      var w = workers[i]; if(!w) continue;
+      // "todos" significa todos los que PUEDEN: nunca palomea a quien choca de horario
+      if(ini && fin && _workerHasOverlapWith(w, ini, fin, -1)) continue;
+      _grpSelIds[w.id] = 1;
+    }
+  }
+  renderGrpSel();
+}
+
+function _grpSelHora(id){
+  var el = gEl(id);
+  return (el && el.value) ? el.value : '';
+}
+
+function renderGrpSel(){
+  var el = gEl('grpSelRows'); if(!el) return;
+  var ini = _grpSelHora('grpSelIni'), fin = _grpSelHora('grpSelFin');
+  var h = '<div class="gpl-rows">';
+  var vis = 0, sel = 0, chocan = 0, ocultos = 0;
+  var seen = {};
+  for(var i=0;i<workers.length;i++){
+    var w = workers[i]; if(!w) continue;
+    if(seen[w.id]) continue;
+    seen[w.id] = true;
+    var on = !!_grpSelIds[w.id];
+    var ov = (ini && fin) ? _workerHasOverlapWith(w, ini, fin, -1) : null;
+    // Quien choca y NO esta palomeado, no se muestra (misma regla que renderGrpPart).
+    // Quien choca pero YA estaba palomeado si se muestra, en amarillo, para poder quitarlo.
+    if(ov && !on){ ocultos++; continue; }
+    vis++;
+    if(on) sel++;
+    if(on && ov) chocan++;
+    h += '<div class="gp-row' + (on ? ' on' : '') + (ov ? ' overlap' : '') + '" onclick="grpSelTog(' + w.id + ')">'
+       + '<span class="gp-mark">' + (on ? '✓' : '○') + '</span>'
+       + '<span class="gp-nm">' + esc(w.name || '')
+       + (ov ? '<span class="gp-overlap-badge">' + esc(ov.actName || '') + ' ' + esc(ov.ini || '') + '-' + esc(ov.fin || '') + '</span>' : '')
+       + '</span></div>';
+  }
+  h += '</div>';
+  if(!vis && !ocultos) h = '<div style="text-align:center;padding:16px;color:var(--gr);font-size:13px">No hay trabajadores registrados todavía.</div>';
+  el.innerHTML = h;
+
+  var cnt = gEl('grpSelCount');
+  if(cnt){
+    cnt.innerHTML = '<b style="color:var(--g);font-size:14px">' + sel + '</b> de ' + vis + ' palomeados'
+      + (ocultos ? ' &middot; <span style="color:#b07a00">' + ocultos + ' escondido(s) por choque de horario</span>' : '');
+  }
+  var cta = gEl('grpSelCta');
+  if(cta){
+    if(chocan){
+      cta.textContent = '⚠️ Quita a los que chocan de horario';
+      cta.disabled = true;
+    } else if(!sel){
+      cta.textContent = 'Palomea a alguien primero';
+      cta.disabled = true;
+    } else {
+      cta.textContent = '➕ CREAR ACTIVIDAD \u2014 ' + sel + (sel === 1 ? ' persona' : ' personas');
+      cta.disabled = false;
+    }
+    cta.style.background = cta.disabled ? '#b9c2de' : 'var(--g)';
+    cta.style.cursor = cta.disabled ? 'not-allowed' : 'pointer';
+  }
+}
+
+function grpSelCrear(){
+  if(_grpSelGai < 0) return;
+  var ini = _grpSelHora('grpSelIni'), fin = _grpSelHora('grpSelFin');
+  var ids = [];
+  for(var i=0;i<workers.length;i++){
+    var w = workers[i]; if(!w) continue;
+    if(!_grpSelIds[w.id]) continue;
+    // Ultima red: si cambio el horario despues de palomear, no dejamos pasar el choque.
+    if(ini && fin){
+      var ov = _workerHasOverlapWith(w, ini, fin, -1);
+      if(ov){ openOverlap({ok:false, a1:(ov.actName||''), a2:'Esta grupal',
+                           t1:to12h(ov.ini)+' \u2192 '+to12h(ov.fin),
+                           t2:to12h(ini)+' \u2192 '+to12h(fin)}, w.name); return; }
+    }
+    ids.push(w.id);
+  }
+  if(!ids.length) return;
+  var gai = _grpSelGai;
+  closeGrpSel();
+  addGrpAct(gai, ids, ini, fin);
+}
+
 function togGrpPart(gi, wid_){
   var g = grpActs[gi]; if(!g) return;
   var idx = g.participantes.indexOf(wid_);
@@ -18232,6 +18635,79 @@ function ausCheckInIdx(i){
   if(!a) return;
   ausCheckIn(a.name, a.empNum || "");
 }
+/* ============================================================
+   V3_0_1_2 - CHECK IN A TODOS
+   ============================================================
+   Serafin 2026-12-09, sobre la pantalla de Ausencias: "alli decia yo poner un boton de
+   check in todos y ya si alguien no va pues tiene el surquero 60 seg para darlo de baja".
+   Eligio ampliar esa ventana a 5 minutos SOLO para los que entran de golpe: buscar a 3
+   personas entre 30 en el celular no se hace en un minuto.
+   Los que entran uno por uno (QR, nombre, FaceID) conservan sus 60 segundos de siempre. */
+var _BULK_UNDO_MS = 300000;   // 5 minutos
+var _bulkCheckIn = false;     // mientras es true, doAddConfirmed se calla (ver alli)
+
+function askCheckInTodos(){
+  if(!ausencias || !ausencias.length){ toast('No hay nadie en la lista'); return; }
+  if(_dayFlow && _dayFlow.checkOutDone === true){
+    toast('\uD83D\uDD12 Día cerrado' + (_dayFlow.checkOutTime ? ' a las ' + _dayFlow.checkOutTime : ''));
+    return;
+  }
+  if(!_dayFlow || (!_dayFlow.diaIniciado && !_dayFlow.adminBypass)){
+    toast('⚠️ Primero registra Chofer y Surquero');
+    return;
+  }
+  // La regla de horario obligatorio se revisa UNA vez, no 30.
+  if(typeof checkHorarioBeforeAdd === 'function' && !checkHorarioBeforeAdd()) return;
+  var n = ausencias.length;
+  var m = gEl('ciTodosMsg');
+  if(m) m.innerHTML = 'Van a entrar <b>' + n + '</b> trabajador' + (n === 1 ? '' : 'es') + ' de un jalón.';
+  var b = gEl('ciTodosOk');
+  if(b) b.textContent = '✅ Registrar a ' + n;
+  var ov = gEl('ciTodosOv'); if(ov) ov.classList.add('on');
+}
+
+function ausCheckInTodos(){
+  var ov = gEl('ciTodosOv'); if(ov) ov.classList.remove('on');
+  // Copia antes de empezar: no se recorre el array que se va a mover.
+  var lista = [];
+  for(var i=0;i<ausencias.length;i++){
+    var a = ausencias[i]; if(!a || !a.name) continue;
+    lista.push({ n: a.name, e: a.empNum || '' });
+  }
+  var hechos = 0, saltados = 0;
+  _bulkCheckIn = true;
+  try{
+    for(var j=0;j<lista.length;j++){
+      if(nameInArr(workers, lista[j].n)){ saltados++; continue; }
+      try{
+        _qrMode = 'trabajador';
+        doAddConfirmed(lista[j].n, lista[j].e);
+        hechos++;
+      }catch(eAdd){
+        saltados++;
+        console.warn('[V3_0_1_2] no entro ' + lista[j].n, eAdd);
+      }
+    }
+  } finally {
+    // Pase lo que pase, la bandera se baja: si quedara arriba, los check-ins normales
+    // dejarian de avisar y de congelar su ventana de 60s.
+    _bulkCheckIn = false;
+    _qrMode = 'trabajador';
+  }
+  // Un solo repintado al final, en vez de 30.
+  try{ syncAusencias(); }catch(e){}
+  try{ renderActiveWorkersInAbsences(); }catch(e){}
+  try{ renderAusencias(); }catch(e){}
+  try{ renderWlistByActivity(); }catch(e){}
+  try{ updParts(); }catch(e){}
+  try{ _updCheckInBtnState(); }catch(e){}
+  // Evento puntual y masivo: se guarda SINCRONO, no con el autoSave de 800ms.
+  try{ saveQuiet(); }catch(e){}
+  toast('✓ ' + hechos + ' registrado' + (hechos === 1 ? '' : 's')
+        + (saltados ? ' (' + saltados + ' ya estaba(n))' : '')
+        + ' \u2014 5 min para quitar a quien no vino');
+}
+
 function ausCheckIn(nm, en){
   if(nameInArr(workers, nm)){ toast("⚠️ "+nm+" ya está en la lista"); return; }
   _qrMode = 'trabajador';
@@ -18277,7 +18753,18 @@ function renderAusencias(){
   var empty = gEl("ausenciasEmpty");
   if(!list) return;
   list.innerHTML = "";
-  if(!ausencias.length){ if(empty) empty.style.display="block"; return; }
+  // V3_0_1_2: el boton de check-in masivo vive fuera de #ausenciasList, asi que hay que
+  // limpiarlo a mano ANTES del return temprano de "no hay ausencias".
+  var _bulkSlot = gEl("ausBulkSlot");
+  if(!ausencias.length){
+    if(_bulkSlot) _bulkSlot.innerHTML = "";
+    if(empty) empty.style.display="block";
+    return;
+  }
+  if(_bulkSlot){
+    _bulkSlot.innerHTML = '<button class="add-row-big" style="background:#2d7a2d;margin-top:0;margin-bottom:12px" '
+      + 'onclick="askCheckInTodos()">✅ CHECK IN A TODOS (' + ausencias.length + ')</button>';
+  }
   if(empty) empty.style.display="none";
   // V1_0_0_52: ordenar alfabéticamente por nombre (A→Z, tolerante a acentos/mayúsculas).
   // Se ordena el array real in-place → los índices que se pasan a setMotivoClose(i)/ausCheckInIdx(i)
@@ -23206,13 +23693,18 @@ function adminSyncWorkerTimes(w){
 (function(){
   var FN_NAMES = [
     // GRUPALES (bug reportado)
+    // V3_0_1_2: openGrpSel/grpSelCrear son la puerta nueva a crear grupales -> tambien.
+    'openGrpSel','grpSelCrear',
     'setGrpVar','addGrpAct','removeGrpAct','delGrpAct','onSurcoSmart','setSurcoVar',
     'addSurcoFila','delSurcoFila','confirmDelSurco','askDelSurcoFila','togGrpPart',
     // INDIVIDUALES
     'onIndBloqueField','addIndBloque','delIndBloque','askDelIndBloque',
+    'setIndPaga', // V3_0_2_0
     'onQty','chAct','delAct','askDelAct','onShift','addShift','delShift',
     'onIni','onFin','togTime','rmWorker','askDelWorker','askDelAll',
     // AUSENCIAS
+    // V3_0_1_2: askCheckInTodos/ausCheckInTodos son nuevas y SI modifican -> van aqui.
+    'askCheckInTodos','ausCheckInTodos',
     'addAusencia','addAusenciaConfirmed','setMotivoClose',
     'rmAusencia','askRemAus','removeAusencia',
     // PARÁMETROS / CONTEXTO
