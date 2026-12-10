@@ -24,7 +24,7 @@
 </script>
 <script>
 // V20_21: check versión + ackedVersion para romper loop infinito cuando version.txt≠APP_VERSION
-window.APP_VERSION = 'V21_01_3'; // Signed DVIR checklist and defect routing.
+window.APP_VERSION = 'V21_01_4'; // Visible defect feedback and touch-safe note capture.
 (function(){
   // V20_77: AUTO-LIMPIEZA de _ackedVersion envenenado.
   // Bug detectado: surqueros tocaban "Actualizar ahora" pero el SW interceptaba el reload con HTML viejo.
@@ -14207,6 +14207,7 @@ var _checkSendTimer = setInterval(checkDaysWithoutSend, 30 * 60 * 1000);
          '<button type="button" id="choferSafeNo"  data-safe="0" style="flex:1;padding:14px;border:none;border-radius:10px;background:#7a2a2a;color:#fff;font-weight:800;font-size:15px">✗ '+esc(t('no')||'NO')+'</button>'+
          '</div>';
     h += '<button type="button" id="choferComplete" '+bigBtn(t('complete'),'#1f6b3a')+'>'+esc(t('complete'))+'</button>';
+    h += '<div id="choferCompleteFeedback" role="status" aria-live="polite" style="margin-top:8px;white-space:pre-line;color:#ffdb96"></div>';
     h += '<div style="height:80px"></div>'; // bottom padding so Complete is never under a fixed bar
     box.innerHTML = h;
     C.state.safeFlag = null;
@@ -14229,8 +14230,13 @@ var _checkSendTimer = setInterval(checkDaysWithoutSend, 30 * 60 * 1000);
         var row = btn.closest('[data-item]');
         var noteBox = row.querySelector('.choferDefNote');
         noteBox.style.display='block';
+        var existing=noteBox.querySelector('.choferDefInput');
+        if(existing){existing.focus();return;}
         noteBox.innerHTML = '<input class="choferDefInput" type="text" placeholder="'+esc(t('defectNote'))+'" style="'+inputStyle()+'">';
         var inp = noteBox.querySelector('.choferDefInput');
+        var hint=document.createElement('small');
+        hint.textContent=window.CHOFER_LANG==='en'?'Describe this defect (required to sign).':'Describa este defecto (obligatorio para firmar).';
+        noteBox.insertBefore(hint,inp);inp.setAttribute('aria-label',hint.textContent);
         inp.focus();
         var severity=btn.getAttribute('data-crit')==='1'?'defect_major':'defect_minor';
         markItem(id,severity,'');
@@ -14269,21 +14275,39 @@ var _checkSendTimer = setInterval(checkDaysWithoutSend, 30 * 60 * 1000);
   }
   async function completeInspection(){
     var id=C.state.inspectionId,btn=$('choferComplete'),box=$('choferChecklist'),type=C.state.inspectionType;
-    if(!id || !btn || btn.disabled || !box) return;
+    if(!btn || btn.disabled || !box) return;
     function msg(en,es){return window.CHOFER_LANG==='en'?en:es;}
+    function show(message){
+      var feedback=$('choferCompleteFeedback');
+      if(feedback && feedback.setAttribute){feedback.textContent=message;feedback.setAttribute('tabindex','-1');feedback.focus();}
+      else note(message);
+    }
+    if(!id){show(msg('Not submitted: this checklist has no inspection reference. Keep it open and contact dispatch.','No se envió: falta la referencia de inspección. Mantenga la lista abierta y contacte a despacho.'));return;}
     var sig=($('choferSig').value||'').trim(),safe=C.state.safeFlag;
+    var missing=[],needNote=[];
     var items=(C.state.items||[]).map(function(item){
       var r=C.state.results[item.item_id]||{};
-      return {id:item.item_id,status:r.status||'',note:(r.note||'').trim()};
+      var input=box.querySelector && box.querySelector('[data-item="'+CSS_escape(item.item_id)+'"] .choferDefInput');
+      // Read visible text at submission too: mobile dictation/autofill need not fire blur first.
+      var answer=input?(item.is_critical?'defect_major':'defect_minor'):(r.status||'');
+      var detail=(input?input.value:(r.note||'')).trim();
+      if(!answer)missing.push(L(item)||item.code);
+      else if(answer!=='ok'&&!detail)needNote.push(L(item)||item.code);
+      return {id:item.item_id,status:answer,note:detail};
     });
-    if(!sig || typeof safe!=='boolean' || !items.length || items.some(function(i){return !i.status || (i.status!=='ok' && !i.note); })){
-      note(msg('Answer every item, describe each defect, choose Yes or No for safety, and sign.','Conteste cada punto, describa cada defecto, indique si es seguro y firme.'));return;
-    }
+    var issues=[];
+    if(!items.length)issues.push(msg('No checklist loaded.','No se cargó la lista.'));
+    if(missing.length)issues.push(msg('Choose OK or Defect: ','Elija OK o Defecto: ')+missing.join('; '));
+    if(needNote.length)issues.push(msg('Defect selected. Add a description for: ','Defecto seleccionado. Agregue una descripción para: ')+needNote.join('; '));
+    if(!sig)issues.push(msg('Enter your signature.','Escriba su firma.'));
+    if(typeof safe!=='boolean')issues.push(msg('Choose Yes or No for Safe to operate.','Elija Sí o No para Seguro para operar.'));
+    if(issues.length){show(issues.join('\n'));return;}
     if(!safe && !items.some(function(i){return i.status!=='ok';})){
-      note(msg('Mark and describe the unsafe item. Do not operate this vehicle.','Marque y describa el defecto. No opere este vehículo.'));return;
+      show(msg('Mark and describe the unsafe item. Do not operate this vehicle.','Marque y describa el defecto. No opere este vehículo.'));return;
     }
     var controls=Array.from(box.querySelectorAll('button,input')).filter(function(el){return !el.disabled;});
     controls.forEach(function(el){el.disabled=true;}); C.state.signingInspection=id;btn.textContent=t('saving');
+    show(msg('Sending the signed checklist. Wait for confirmation.','Enviando la lista firmada. Espere la confirmación.'));
     try{
       var rows=await rpc('driver_complete_inspection',{p_inspection_id:id,p_driver_signature_name:sig,
         p_notes:JSON.stringify({format:'dvir-v2',safe:safe,items:items})});
@@ -14294,12 +14318,12 @@ var _checkSendTimer = setInterval(checkDaysWithoutSend, 30 * 60 * 1000);
       if(C.state.inspectionId!==id || !btn.isConnected) return;
       var blocked=row.out_overall_result==='fail_oos';
       if(type==='pretrip'){C.state.pretripDone=!blocked;lset('pretripDone',blocked?'0':'1');}
-      if(blocked){btn.textContent=msg('Saved: OUT OF SERVICE. Do not operate.','Guardado: FUERA DE SERVICIO. No opere el vehículo.');note(btn.textContent);return;}
+      if(blocked){btn.textContent=msg('Saved: OUT OF SERVICE. Do not operate.','Guardado: FUERA DE SERVICIO. No opere el vehículo.');show(btn.textContent);return;}
       note(row.out_overall_result==='pass_with_defects'?msg('Saved with defects for repair review.','Guardado con defectos para revisión.'):t('inspectDone'));
       C.showTab(type==='pretrip'?'timeIn':'timeOut');
     }catch(e){
       controls.forEach(function(el){el.disabled=false;});btn.textContent=t('complete');
-      note(msg('Not confirmed. Do not treat this inspection as passed. Retry the same checklist.','Sin confirmar. No considere aprobada esta inspección. Reintente con la misma lista.'));
+      show(msg('Not confirmed. Keep this checklist open. Do not treat it as passed. Retry the same checklist.','Sin confirmar. Mantenga abierta esta lista. No la considere aprobada. Reintente con la misma lista.'));
     }finally{if(C.state.signingInspection===id) C.state.signingInspection=null;}
   }
   WIRE.pretrip  = wireDvir('pretrip');
