@@ -24,7 +24,7 @@
 </script>
 <script>
 // V20_21: check versión + ackedVersion para romper loop infinito cuando version.txt≠APP_VERSION
-window.APP_VERSION = 'V21_01_0c'; // V21_01_0c: HOTFIX hauler fuel submit — default vehicle to trip, stamp trip_id, fix tab routing, surface errors.
+window.APP_VERSION = 'V21_01_2'; // Maintenance saves require a matching ERP receipt.
 (function(){
   // V20_77: AUTO-LIMPIEZA de _ackedVersion envenenado.
   // Bug detectado: surqueros tocaban "Actualizar ahora" pero el SW interceptaba el reload con HTML viejo.
@@ -14592,6 +14592,57 @@ var _checkSendTimer = setInterval(checkDaysWithoutSend, 30 * 60 * 1000);
   };
 
   // Tab 5: Maintenance
+  function confirmedMaintenance(body){
+    return rpc('submit_maintenance_event', body).then(function(rows){
+      var row = Array.isArray(rows) && rows.length===1 && rows[0];
+      if(!row || row.out_maintenance_id!==body.p_maintenance_id ||
+         typeof row.out_was_insert!=='boolean' || !row.out_synced_at) throw new Error('Missing maintenance receipt');
+      return row;
+    });
+  }
+  function wireMaintenance(prefix, vehicle){
+    var btn=$(prefix+'MaintSubmit'), type=$(prefix+'MaintType'), notes=$(prefix+'MaintNotes');
+    if(!btn || !type || !notes || !C.state.driver) return;
+    var key=k(prefix+'_unconfirmedMaintenance'), pending, status=document.createElement('p');
+    status.setAttribute('role','status'); btn.parentNode.insertBefore(status,btn);
+    var clear=document.createElement('button');clear.type='button';clear.hidden=true;
+    clear.textContent=msg('Discard pending copy','Descartar copia pendiente');
+    btn.parentNode.insertBefore(clear,btn);
+    clear.onclick=function(){
+      if(btn.disabled || !pending || !window.confirm(msg('Check the ERP vehicle history first. Discard only the pending copy on this device? This does not remove any ERP record.','Revise primero el historial del vehículo en el ERP. ¿Descartar solo la copia pendiente en este dispositivo? No se eliminará ningún registro del ERP.'))) return;
+      localStorage.removeItem(key);pending=null;clear.hidden=true;type.disabled=notes.disabled=false;notes.value='';status.textContent='';btn.textContent=t('submit');
+    };
+    function msg(en,es){return window.CHOFER_LANG==='en'?en:es;}
+    function retryState(){
+      clear.hidden=false;
+      type.disabled=notes.disabled=true;
+      status.textContent=msg('Not confirmed in ERP. Retry the original entry for vehicle: ','Sin confirmar en el ERP. Reintente la entrada original para el vehículo: ')+(pending.label||pending.body.p_vehicle_id);
+      btn.textContent=msg('Retry original entry','Reintentar entrada original');
+    }
+    try{pending=JSON.parse(localStorage.getItem(key)||'null');}catch(e){
+      btn.disabled=true;status.textContent=msg('Cannot read the pending entry. Nothing submitted.','No se puede leer la entrada pendiente. No se envió nada.');return;
+    }
+    if(pending){type.value=pending.body.p_service_category;notes.value=pending.body.p_notes||'';retryState();}
+    btn.onclick=async function(){
+      if(btn.disabled) return;
+      if(!pending){
+        var id=vehicle();if(!id){note(t('needVehicle'));return;}
+        var now=new Date(), day=new Date(now.getTime()-now.getTimezoneOffset()*60000).toISOString().slice(0,10);
+        pending={label:id===C.state.vehicleId && C.state.vehicleLabel || id,body:{p_maintenance_id:uuid(),p_driver_id:C.state.driver.driver_id,
+          p_vehicle_id:id,p_event_date:day,p_service_category:type.value,p_description:notes.value||null,p_notes:notes.value||null}};
+        try{localStorage.setItem(key,JSON.stringify(pending));}catch(e){
+          pending=null;status.textContent=msg('Cannot keep a retry reference. Nothing submitted.','No se puede guardar la referencia. No se envió nada.');return;
+        }
+      }
+      btn.disabled=type.disabled=notes.disabled=true;btn.textContent=t('saving');status.textContent='';
+      try{
+        await confirmedMaintenance(pending.body);
+        localStorage.removeItem(key);pending=null;clear.hidden=true;
+        notes.value='';type.disabled=notes.disabled=false;btn.textContent=t('submit');
+        status.textContent=msg('Saved in ERP vehicle maintenance history.','Guardado en el historial de mantenimiento del vehículo en el ERP.');
+      }catch(e){retryState();}finally{btn.disabled=false;}
+    };
+  }
   RENDER.maint = function(){
     return vehiclePickerHtml()+
       field(t('eventType'),
@@ -14607,30 +14658,7 @@ var _checkSendTimer = setInterval(checkDaysWithoutSend, 30 * 60 * 1000);
   WIRE.maint = function(){
     ensureVehicles(function(){ if(C.state.activeTab==='maint') refreshVehicleDatalist(); });
     wireVehicleInput(null);
-    var sub = $('choferMaintSubmit');
-    if(sub) sub.onclick = function(){
-      if(!C.state.vehicleId){ note(t('needVehicle')); return; }
-      var type = ($('choferMaintType')||{}).value || 'other';
-      var notes = ($('choferMaintNotes')||{}).value || '';
-      var pendingId = uuid(); // V21_00_4: kept for offline queue id; passed as p_maintenance_id
-      sub.disabled=true; sub.textContent=t('saving');
-      rpc('submit_maintenance_event', { // V21_00_4: fixed signature to match DB (p_maintenance_id + p_event_date + p_service_category + p_description ...)
-        p_maintenance_id: pendingId,
-        p_driver_id: C.state.driver.driver_id,
-        p_vehicle_id: C.state.vehicleId,
-        p_event_date: new Date().toISOString().slice(0,10),
-        p_service_category: type,
-        p_description: notes || null,
-        p_odometer_reading: null,
-        p_parts_cost: null,
-        p_photo_url: null,
-        p_notes: notes || null
-      }).then(function(){ note(t('saved')); C.showTab('maint'); })
-        .catch(function(e){
-          queueEvent('maintenance', { pending_id:pendingId, vehicle_id:C.state.vehicleId, event_type:type, notes:notes });
-          note(t('queuedOffline')); C.showTab('maint');
-        });
-    };
+    wireMaintenance('chofer',function(){return C.state.vehicleId;});
   };
 
   // Tab 6 handled by dvirHtml('posttrip') above.
@@ -14687,7 +14715,8 @@ var _checkSendTimer = setInterval(checkDaysWithoutSend, 30 * 60 * 1000);
     if(eq.length){
       var ev = eq[0];
       if(ev.kind === 'maintenance' && ev.payload && ev.payload.pending_id){
-        rpc('submit_maintenance_event', { // V21_00_4: fixed signature to match DB
+        var queueKey=k('eventQueue');
+        confirmedMaintenance({
           p_maintenance_id: ev.payload.pending_id,
           p_driver_id: C.state.driver.driver_id,
           p_vehicle_id: ev.payload.vehicle_id,
@@ -14699,7 +14728,8 @@ var _checkSendTimer = setInterval(checkDaysWithoutSend, 30 * 60 * 1000);
           p_photo_url: null,
           p_notes: ev.payload.notes || null
         }).then(function(){
-          var cur = ljson('eventQueue', []); cur.shift(); lset('eventQueue', JSON.stringify(cur));
+          var cur = JSON.parse(localStorage.getItem(queueKey)||'[]').filter(function(x){return x.id!==ev.id;});
+          localStorage.setItem(queueKey,JSON.stringify(cur));
           if(cur.length) setTimeout(flushQueue, 400);
         }).catch(function(){});
       } else {
@@ -15333,26 +15363,7 @@ var _checkSendTimer = setInterval(checkDaysWithoutSend, 30 * 60 * 1000);
   };
   HWIRE.maint = function(trip){ // V21_00_3: (V21_00_4: RPC signature fixed)
     if(trip.vehicle_id){ C.state.vehicleId = trip.vehicle_id; }
-    var sub = $('haulerMaintSubmit');
-    if(sub) sub.onclick = function(){
-      if(!C.state.vehicleId){ note(t('needVehicle')); return; }
-      var type = ($('haulerMaintType')||{}).value || 'other';
-      var notes = ($('haulerMaintNotes')||{}).value || '';
-      sub.disabled=true;
-      rpc('submit_maintenance_event', { // V21_00_4: fixed signature to match DB
-        p_maintenance_id: uuid(),
-        p_driver_id: C.state.driver.driver_id,
-        p_vehicle_id: C.state.vehicleId,
-        p_event_date: new Date().toISOString().slice(0,10),
-        p_service_category: type,
-        p_description: notes || null,
-        p_odometer_reading: null,
-        p_parts_cost: null,
-        p_photo_url: null,
-        p_notes: notes || null
-      }).then(function(){ note(t('saved2')); showHaulerTab('maint'); })
-        .catch(function(){ sub.disabled=false; note(t('error')); });
-    };
+    wireMaintenance('hauler',function(){return trip.vehicle_id || C.state.vehicleId;});
   };
 
   // V21_00_3: Events tab
