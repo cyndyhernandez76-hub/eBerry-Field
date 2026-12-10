@@ -24,7 +24,7 @@
 </script>
 <script>
 // V20_21: check versión + ackedVersion para romper loop infinito cuando version.txt≠APP_VERSION
-window.APP_VERSION = 'V21_01_4'; // Visible defect feedback and touch-safe note capture.
+window.APP_VERSION = 'V21_01_5'; // Hauling trip and inspection recovery.
 (function(){
   // V20_77: AUTO-LIMPIEZA de _ackedVersion envenenado.
   // Bug detectado: surqueros tocaban "Actualizar ahora" pero el SW interceptaba el reload con HTML viejo.
@@ -2072,7 +2072,7 @@ function checkPin(){
     // Any network/parse failure falls through to the existing surquero check.
     if(window.SUPABASE_URL && window.SUPABASE_ANON){
       gEl('loginErr').textContent = '🔍 Verificando...';
-      fetch(window.SUPABASE_URL + '/rest/v1/rpc/driver_login_by_pin', {
+      fetch(window.SUPABASE_URL + '/rest/v1/rpc/driver_login_with_alert', {
         method:'POST',
         headers:{ 'Content-Type':'application/json', 'Content-Profile':'public', 'Accept-Profile':'public',
                   'apikey':window.SUPABASE_ANON, 'Authorization':'Bearer '+window.SUPABASE_ANON },
@@ -2085,6 +2085,7 @@ function checkPin(){
             window.Chofer.showDriverBlocked(drv);
             return;
           }
+          window.Chofer.alertLogin(drv);
           window.CURRENT_DRIVER = drv;
           if(drv.allowed_modes && drv.allowed_modes.length > 1){
             window.Chofer.showRolePicker(drv, pin, hashed);
@@ -13114,7 +13115,22 @@ var _checkSendTimer = setInterval(checkDaysWithoutSend, 30 * 60 * 1000);
   var C = window.Chofer = window.Chofer || {};
 
   // ── Shared-helper shims (chofer block loads last; fall back if absent) ──
-  function $(id){ return document.getElementById(id); }
+  function $(id){
+    if(window.currentMode==='hauler' && (/^chofer(Veh|Dvir|Carry|StartInspect|AlreadyDone|Checklist|Sig|Safe|Complete)/.test(id) || id==='haulerDvirInline')){
+      var trip=document.getElementById('choferTripScreen'),start=document.getElementById('haulerStartScreen');
+      var scope=trip && trip.style.display==='flex'?trip:start;
+      if(scope){var inline=scope.querySelector('#haulerDvirInline');return id==='haulerDvirInline'?inline:(inline||scope).querySelector('#'+id);}
+    }
+    return document.getElementById(id);
+  }
+  function haulMsg(en,es){return window.CHOFER_LANG==='en'?en:es;}
+  function haulNotice(message){
+    var el=document.getElementById('haulRecoveryStatus');
+    if(!el){el=document.createElement('div');el.id='haulRecoveryStatus';el.setAttribute('role','alert');}
+    el.style.cssText='padding:12px;background:#392e1f;color:#fff3ce;margin:8px';
+    var host=$('choferTripScreen').style.display==='flex'?$('choferTripBody'):$('haulerStartBody');
+    host.prepend(el);el.textContent=message;el.scrollIntoView({block:'nearest'});
+  }
   function note(msg){ if(typeof window.toast==='function'){ window.toast(msg); } else { console.log('[Chofer]',msg); } }
   function esc(s){ return String(s==null?'':s).replace(/[&<>"']/g,function(c){ return {'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]; }); }
   function uuid(){
@@ -13350,6 +13366,7 @@ var _checkSendTimer = setInterval(checkDaysWithoutSend, 30 * 60 * 1000);
       body: JSON.stringify(body || {})
     }).then(function(r){
       if(!r.ok) return r.text().then(function(tx){ throw new Error(tx || ('HTTP '+r.status)); });
+      if(name==='trip_complete')return r.text().then(function(s){return s.trim()?JSON.parse(s):null;});
       return r.json();
     });
   }
@@ -13594,18 +13611,19 @@ var _checkSendTimer = setInterval(checkDaysWithoutSend, 30 * 60 * 1000);
   // If no Pre-Trip done today → show full-screen modal with explanation + 'Do inspection now' button.
   // If Pre-Trip already done → proceed straight to Trip Detail (current behavior).
   function ensurePreTripBeforeResume(tripId){
+    function unavailable(message){C.showHaulerStart();haulNotice(message);}
     rpc('hauler_my_active_trip', { p_tenant_id: TENANT_ID, p_driver_id: C.state.driver.driver_id }).then(function(rows){
       var trip = (rows && rows.length) ? rows[0] : null;
-      if(!trip || !trip.vehicle_id){ note(t('needVehicle')); return; }
+      if(!trip || !trip.vehicle_id || trip.trip_id!==tripId){unavailable(haulMsg('Could not match the open trip and vehicle. Review with dispatch.','No se pudo verificar el viaje y vehículo. Consulte a despacho.'));return;}
       rpc('driver_check_inspection_today', { p_vehicle_id: trip.vehicle_id, p_inspection_type: 'pretrip' }).then(function(insp){
         if(insp && insp.length){
-          if(['pass','pass_with_defects'].includes(insp[0].out_overall_result)) C.navTrip(tripId);
-          else note(t('blockedCritical'));
+          if(insp[0].out_completed_at && ['pass','pass_with_defects'].includes(insp[0].out_overall_result)) C.navTrip(tripId);
+          else unavailable(t('blockedCritical'));
           return;
         }
         showDvirGateModal('pretrip', trip, function(){ C.navTrip(tripId); }); // V21_00_5: louder block
-      }).catch(function(){ note(window.CHOFER_LANG==='en'?'Pre-trip not verified. Reconnect and retry.':'Inspección sin verificar. Reconéctese y reintente.'); });
-    }).catch(function(){ note(t('error')); });
+      }).catch(function(){ unavailable(haulMsg('Pre-trip not verified. Reconnect and retry.','Inspección sin verificar. Reconéctese y reintente.')); });
+    }).catch(function(){ unavailable(t('error')); });
   }
 
   // V21_00_5: Louder DVIR gate — full-screen modal explaining why driver can't proceed.
@@ -13622,17 +13640,18 @@ var _checkSendTimer = setInterval(checkDaysWithoutSend, 30 * 60 * 1000);
       '<div style="background:#0f1f3a;border:2px solid #ffb84d;border-radius:14px;padding:22px;max-width:420px;width:100%;box-shadow:0 8px 40px rgba(255,184,77,.3)">'+
         '<div style="text-align:center;font-size:54px;margin-bottom:8px">'+icon+'</div>'+
         '<div style="font-size:20px;font-weight:900;text-align:center;color:#ffd27f;margin-bottom:10px">'+esc(t('dvirGateTitle'))+'</div>'+
+        '<div style="text-align:center;margin-bottom:8px">'+esc(trip.trip_code||trip.trip_id)+' · '+esc(trip.actual_start?new Date(trip.actual_start).toLocaleString():'')+'</div>'+
         '<div style="font-size:14px;line-height:1.4;margin-bottom:18px;text-align:center">'+esc(t(bodyKey))+'</div>'+
         '<button id="dvirGateGo" style="width:100%;padding:14px;border:none;border-radius:10px;background:#1f6b3a;color:#fff;font-size:15px;font-weight:800">'+esc(t('dvirGateGoBtn'))+'</button>'+
+        '<button type="button" id="dvirGateBack" style="width:100%;padding:12px;margin-top:8px">'+esc(t('back'))+'</button>'+
       '</div>';
     document.body.appendChild(ov);
+    ov.querySelector('#dvirGateBack').onclick=function(){ov.remove();C.state.dvirGate=null;if(!$('choferTripScreen')||$('choferTripScreen').style.display!=='flex')C.showHaulerStart();};
     document.getElementById('dvirGateGo').onclick = function(){
       ov.remove();
-      if(trip && trip.vehicle_id){ C.state.vehicleId = trip.vehicle_id; }
-      C.state.pendingDvirAfterDone = afterDone || null;
-      C.state.forceDvirTabType = type;
-      if(trip && trip.trip_id){ C.navTrip(trip.trip_id); }
-      setTimeout(function(){ try{ showHaulerTab('dvir'); }catch(_){} }, 180);
+      if(!trip || !trip.vehicle_id || !trip.trip_id){haulNotice(t('needVehicle'));return;}
+      C.state.dvirGate={trip:trip.trip_id,vehicle:trip.vehicle_id,type:type,after:afterDone};
+      C.navTrip(trip.trip_id);
     };
   }
 
@@ -13906,12 +13925,30 @@ var _checkSendTimer = setInterval(checkDaysWithoutSend, 30 * 60 * 1000);
       });
   }
 
-  C.cancelHauler = function(){
-    var scr = $('haulerStartScreen'); if(scr) scr.style.display = 'none';
-    C.logout();
+  function openItemText(items){
+    return items.map(function(x){
+      var label=x.kind==='trip'?haulMsg('Open trip','Viaje abierto'):x.kind==='pretrip'?haulMsg('Unsigned pre-trip','Inspección inicial sin firmar'):haulMsg('Unsigned post-trip','Inspección final sin firmar');
+      return [label,x.code,x.vehicle,x.opened && new Date(x.opened).toLocaleDateString()].filter(Boolean).join(' · ');
+    }).join('\n');
+  }
+  C.alertLogin=function(drv){
+    if(Array.isArray(drv.open_items) && drv.open_items.length)window.alert(haulMsg('Open items from your previous session:', 'Pendientes de su sesión anterior:')+'\n'+openItemText(drv.open_items)+'\n'+haulMsg('Review the trip and vehicle before starting another.','Revise el viaje y vehículo antes de iniciar otro.'));
   };
+  C.cancelHauler = function(){ C.logout(); };
 
-  C.logout = function(){
+  C.logout = async function(){
+    var drv=C.state.driver;if(!drv || C.state.checkingLogout)return;
+    C.state.checkingLogout=true;
+    var timer,warning='';
+    try{
+      var items=await Promise.race([rpc('driver_open_item_alert',{p_token:drv.alert_token||null}),new Promise(function(_,reject){timer=setTimeout(reject,5000);})]);
+      if(!Array.isArray(items))throw Error();
+      if(items.length)warning=openItemText(items);
+    }catch(_){warning=haulMsg('Open items could not be verified.','No se pudieron verificar los pendientes.');}
+    finally{clearTimeout(timer);C.state.checkingLogout=false;}
+    if(C.state.driver!==drv)return;
+    if(C.state.signingInspection){window.alert(haulMsg('Inspection is being submitted. Wait for confirmation.','Enviando inspección. Espere la confirmación.'));return;}
+    if(warning && !window.confirm(warning+'\n\n'+haulMsg('Sign out anyway? Cancel to stay. Signing out will not close these items.','¿Salir de todos modos? Cancele para quedarse. Salir no cierra los pendientes.')))return;
     $('choferScreen').style.display = 'none';
     var hs = $('haulerStartScreen'); if(hs) hs.style.display = 'none';
     var ts = $('choferTripScreen'); if(ts) ts.style.display = 'none';
@@ -13920,7 +13957,10 @@ var _checkSendTimer = setInterval(checkDaysWithoutSend, 30 * 60 * 1000);
     window.CURRENT_DRIVER = null;
     stopClockTick();
     var foot = $('choferClockFooter'); if(foot) foot.style.display='none';
-    C.state.driver = null;
+    C.state.driver = null;stopGpsPing();
+    C.state.inspectionId=null;C.state.results={};C.state.dvirGate=null;C.state.tripDetail=null;
+    C.state.vehicleId=null;C.state.vehicles=null;C.state.haulerTab='overview';C.state.lastOdometer=null;
+    ['choferBody','choferTripBody','haulerStartBody'].forEach(function(id){var el=$(id);if(el)el.textContent='';});
     C.state.activeTripId = null;
     var ls = $('loginScreen'); if(ls) ls.classList.remove('hide');
     document.body.classList.add('login-locked');
@@ -14215,7 +14255,7 @@ var _checkSendTimer = setInterval(checkDaysWithoutSend, 30 * 60 * 1000);
     wireChecklist();
   }
   function wireChecklist(){
-    var oks = document.querySelectorAll('.choferOk'), defs = document.querySelectorAll('.choferDef');
+    var list=$('choferChecklist'), oks = list.querySelectorAll('.choferOk'), defs = list.querySelectorAll('.choferDef');
     for(var i=0;i<oks.length;i++){
       oks[i].onclick = (function(btn){ return function(){
         var id = btn.getAttribute('data-id');
@@ -14259,7 +14299,7 @@ var _checkSendTimer = setInterval(checkDaysWithoutSend, 30 * 60 * 1000);
     if(no){  no.onclick  = function(){ setSafe(false); }; no.addEventListener('touchend', function(ev){ ev.preventDefault(); setSafe(false); }, {passive:false}); }
   }
   function setRow(id, isOk){
-    var row = document.querySelector('[data-item="'+CSS_escape(id)+'"]'); if(!row) return;
+    var row = $('choferChecklist').querySelector('[data-item="'+CSS_escape(id)+'"]'); if(!row) return;
     var ok = row.querySelector('.choferOk'), df = row.querySelector('.choferDef');
     if(ok) ok.style.outline = isOk ? '3px solid #7fe3a0' : 'none';
     if(df) df.style.outline = isOk ? 'none' : '3px solid #ffb3b3';
@@ -14320,7 +14360,12 @@ var _checkSendTimer = setInterval(checkDaysWithoutSend, 30 * 60 * 1000);
       if(type==='pretrip'){C.state.pretripDone=!blocked;lset('pretripDone',blocked?'0':'1');}
       if(blocked){btn.textContent=msg('Saved: OUT OF SERVICE. Do not operate.','Guardado: FUERA DE SERVICIO. No opere el vehículo.');show(btn.textContent);return;}
       note(row.out_overall_result==='pass_with_defects'?msg('Saved with defects for repair review.','Guardado con defectos para revisión.'):t('inspectDone'));
-      C.showTab(type==='pretrip'?'timeIn':'timeOut');
+      if(window.currentMode==='hauler'){
+        var gate=C.state.dvirGate;C.state.dvirGate=null;
+        if(gate && gate.trip===parseHash().tripId && gate.vehicle===C.state.vehicleId && gate.type===type && gate.after){gate.after();return;}
+        if(parseHash().tripId){showHaulerTab('overview');}
+        else{var newBox=$('haulerDvirInline');if(newBox)newBox.remove();haulNotice(msg('Inspection saved. Review your vehicle and ranch, then tap Start trip.','Inspección guardada. Revise vehículo y rancho y pulse Iniciar viaje.'));}
+      }else C.showTab(type==='pretrip'?'timeIn':'timeOut');
     }catch(e){
       controls.forEach(function(el){el.disabled=false;});btn.textContent=t('complete');
       show(msg('Not confirmed. Keep this checklist open. Do not treat it as passed. Retry the same checklist.','Sin confirmar. Mantenga abierta esta lista. No la considere aprobada. Reintente con la misma lista.'));
@@ -14811,7 +14856,7 @@ var _checkSendTimer = setInterval(checkDaysWithoutSend, 30 * 60 * 1000);
     var m = h.match(/^#\/hauling\/trip\/([^/?#]+)/);
     return m ? { route:'tripDetail', tripId: decodeURIComponent(m[1]) } : { route:null };
   }
-  C.navTrip = function(tripId){ location.hash = '#/hauling/trip/' + encodeURIComponent(tripId); };
+  C.navTrip = function(tripId){ var hash='#/hauling/trip/'+encodeURIComponent(tripId);if(location.hash===hash)renderRoute();else location.hash=hash; };
   C.navBack = function(){ if(location.hash){ history.back(); } location.hash = ''; renderRoute(); };
 
   function renderRoute(){ // V21_00_3:
@@ -14838,12 +14883,33 @@ var _checkSendTimer = setInterval(checkDaysWithoutSend, 30 * 60 * 1000);
     opts = opts || {};
     var errEl = $('haulerStartErr'); if(errEl) errEl.textContent = '';
     var btn = $('haulerStartBtn'); if(btn){ btn.disabled = true; btn.textContent = t('startingTrip'); }
+    var vehicle=C.state.vehicleId;
+    function resetStart(){if(btn){btn.disabled=false;btn.textContent=t('startTrip');}}
+    if(!vehicle){resetStart();haulNotice(t('needVehicle'));return;}
+    rpc('hauler_my_active_trip',{p_tenant_id:TENANT_ID,p_driver_id:C.state.driver.driver_id}).then(function(rows){
+      if(rows && rows.length){offerExisting(rows[0].trip_id,rows[0].trip_code);return;}
+      return rpc('driver_check_inspection_today',{p_vehicle_id:vehicle,p_inspection_type:'pretrip'}).then(function(insp){
+        if(vehicle!==C.state.vehicleId){resetStart();return;}
+        if(!insp || !insp.length){
+          resetStart();if($('haulerDvirInline')){haulNotice(haulMsg('Finish the inspection already on this screen.','Complete la inspección en esta pantalla.'));return;}
+          var inline=document.createElement('div');inline.id='haulerDvirInline';btn.after(inline);
+          runInlineDvir('pretrip');inline.scrollIntoView({block:'start'});return;
+        }
+        if(!insp[0].out_completed_at || !['pass','pass_with_defects'].includes(insp[0].out_overall_result)){resetStart();haulNotice(t('blockedCritical'));return;}
+        createTrip();
+      });
+    }).catch(function(){resetStart();haulNotice(haulMsg('Could not verify trip or inspection. Reconnect and retry.','No se pudo verificar el viaje o inspección. Reconéctese y reintente.'));});
+    function offerExisting(id,code){
+      resetStart();haulNotice(haulMsg('An earlier trip is still open. No new trip was started: ','Hay un viaje abierto. No se inició otro: ')+(code||id));
+      var b=document.createElement('button');b.type='button';b.textContent=haulMsg('Review earlier trip','Revisar viaje anterior');$('haulRecoveryStatus').appendChild(b);b.onclick=function(){C.navTrip(id);};
+    }
+    function createTrip(){
     // V21_00_3: capture device GPS once at start → origin lat/lng (best-effort, non-blocking)
     captureGps(function(pos){
       rpc('start_hauling_trip', {
         p_tenant_id:     TENANT_ID,
         p_driver_id:     C.state.driver.driver_id,
-        p_vehicle_id:    C.state.vehicleId || null,
+        p_vehicle_id:    vehicle,
         p_origin:        opts.origin        || null,
         p_dest:          opts.dest          || null,
         p_customer:      opts.customer      || null,
@@ -14864,12 +14930,16 @@ var _checkSendTimer = setInterval(checkDaysWithoutSend, 30 * 60 * 1000);
           C.navTrip(tripId);
         })
         .catch(function(e){
+          var conflict=String(e && e.message).match(/OPEN_TRIP: ([0-9a-f-]{36})/i);
+          if(conflict){offerExisting(conflict[1]);return;}
+          if(String(e && e.message).includes('PRETRIP_REQUIRED_OR_OOS')){resetStart();haulNotice(t('blockedCritical'));return;}
           console.warn('[Hauler] startHaulingTrip failed:', e && e.message);
           if(btn){ btn.disabled = false; btn.textContent = t('startTrip'); }
           if(errEl) errEl.textContent = t('haulStartErr');
           else note(t('haulStartErr'));
         });
     });
+    }
   };
 
   // V21_00_3: 9-tab constants
@@ -14937,9 +15007,11 @@ var _checkSendTimer = setInterval(checkDaysWithoutSend, 30 * 60 * 1000);
       // If not the active trip (history view), fetch from history
       var ensure = trip ? Promise.resolve(trip) :
         rpc('hauler_my_trip_history', { p_tenant_id: TENANT_ID, p_driver_id: C.state.driver.driver_id, p_days: 365 })
-          .then(function(rows){ for(var j=0;(rows||[]).length>j;j++){ if(rows[j].trip_id===tripId) return rows[j]; } return { trip_id: tripId, status:'in_progress', trip_code: tripId.slice(0,8) }; })
-          .catch(function(){ return { trip_id: tripId, status:'in_progress', trip_code: tripId.slice(0,8) }; });
+          .then(function(rows){ for(var j=0;(rows||[]).length>j;j++){ if(rows[j].trip_id===tripId) return rows[j]; } return null; })
+          .catch(function(){ return null; });
       ensure.then(function(tr){
+        if(parseHash().tripId!==tripId)return;
+        if(!tr){body.textContent=haulMsg('Trip not verified. Contact dispatch; do not close another trip.','Viaje sin verificar. Contacte a despacho; no cierre otro viaje.');return;}
         C.state.tripDetail = tr;
         var det = (out[1] && out[1][0]) || {};
         C.state.tripEvents = det.events || [];
@@ -14973,9 +15045,12 @@ var _checkSendTimer = setInterval(checkDaysWithoutSend, 30 * 60 * 1000);
         // V21_00_3: show tab bar
         var tabBar = $('choferTripTabs'); if(tabBar) tabBar.style.display = '';
         if(!C.state.haulerTab || HTABS.indexOf(C.state.haulerTab)<0) C.state.haulerTab = 'overview';
-        drawHaulerTabs();
+        var gate=C.state.dvirGate;
+        if(gate && gate.trip===tripId && gate.vehicle===tr.vehicle_id){
+          showHaulerTab('dvir');runInlineDvir(gate.type);return;
+        }
+        C.state.dvirGate=null;drawHaulerTabs();
         showHaulerTab(C.state.haulerTab);
-        maybeStaleBanner(tr);
       });
     });
   }
@@ -14997,7 +15072,7 @@ var _checkSendTimer = setInterval(checkDaysWithoutSend, 30 * 60 * 1000);
     banner.innerHTML = '<div style="font-weight:700;font-size:14px;margin-bottom:8px">⚠️ '+esc(t('staleTrip'))+' '+esc(trip.trip_code||'')+'?</div>'+
       '<button id="haulerStaleComplete" style="width:100%;padding:12px;border:none;border-radius:10px;background:#1f6b3a;color:#fff;font-weight:800">'+esc(t('completeNow'))+'</button>';
     body.insertBefore(banner, body.firstChild);
-    var b = $('haulerStaleComplete'); if(b) b.onclick = function(){ openCompleteModal(trip.trip_id); };
+    var b = $('haulerStaleComplete'); if(b) b.onclick = function(){ ensurePostTripThen(trip,function(){openCompleteModal(trip.trip_id);}); };
   }
 
   function drawHaulerTabs(){ // V21_00_3:
@@ -15025,7 +15100,7 @@ var _checkSendTimer = setInterval(checkDaysWithoutSend, 30 * 60 * 1000);
     var fn = HRENDER[tab];
     body.innerHTML = fn ? fn(trip) : '';
     if(HWIRE[tab]) HWIRE[tab](trip);
-    if(tab !== 'overview') maybeStaleBanner(trip);
+    if(tab !== 'dvir') maybeStaleBanner(trip);
   }
 
   function hCard(inner){ return '<div style="background:#13294d;border-radius:12px;padding:12px;margin-bottom:12px">'+inner+'</div>'; } // V21_00_3:
@@ -15230,6 +15305,7 @@ var _checkSendTimer = setInterval(checkDaysWithoutSend, 30 * 60 * 1000);
     C.state.inspectionType = type; C.state.inspectionId = null; C.state.items = null; C.state.results = {};
     box.innerHTML = dvirHtml(type);
     wireDvirControls(type);
+    var picker=box.querySelector('#choferVehInput');if(picker)picker.disabled=true;
   }
 
   // V21_00_3: BOL tab
@@ -15444,13 +15520,18 @@ var _checkSendTimer = setInterval(checkDaysWithoutSend, 30 * 60 * 1000);
   // V21_00_3: DVIR gate before Complete Trip — require a Post-Trip done today
   // V21_00_5: replaced silent toast + tab-flip with louder full-screen modal explaining the DOT gate
   function ensurePostTripThen(trip, proceed){
-    if(!trip.vehicle_id){ proceed(); return; }
+    if(!trip.vehicle_id || !trip.actual_start || !['in_progress','arrived','paused'].includes(trip.status)){
+      haulNotice(haulMsg('Trip or vehicle not verified. Contact dispatch.','Viaje o vehículo sin verificar. Contacte a despacho.'));return;
+    }
+    if(!window.confirm(haulMsg('Review closeout for trip ','Revisar cierre del viaje ')+(trip.trip_code||trip.trip_id)+' · '+new Date(trip.actual_start).toLocaleString()+'?'))return;
     rpc('driver_check_inspection_today', { p_vehicle_id: trip.vehicle_id, p_inspection_type: 'posttrip' }).then(function(rows){
-      if(rows && rows.length){ proceed(); }
+      if(parseHash().tripId!==trip.trip_id)return;
+      if(rows && rows[0] && rows[0].out_completed_at && new Date(rows[0].out_completed_at)>=new Date(trip.actual_start) && ['pass','pass_with_defects','fail_oos'].includes(rows[0].out_overall_result)){ proceed(); }
+      else if(rows && rows.length){haulNotice(haulMsg('The post-trip on file does not verify this trip. Contact dispatch.','La inspección registrada no verifica este viaje. Contacte a despacho.'));}
       else {
         showDvirGateModal('posttrip', trip, proceed); // V21_00_5: louder block
       }
-    }).catch(function(){ proceed(); }); // Fail open on RPC error
+    }).catch(function(){haulNotice(haulMsg('Post-trip not verified. Trip stays open. Reconnect and retry.','Inspección final sin verificar. El viaje sigue abierto. Reconéctese y reintente.'));});
   }
 
   // V21_00_3: Dispatcher hand-off — show assigned trips list (hauler_my_assigned_trips)
@@ -15714,8 +15795,11 @@ var _checkSendTimer = setInterval(checkDaysWithoutSend, 30 * 60 * 1000);
     var ol=$('choferTripOdoLbl'); if(ol) ol.textContent=t('odoEnd');
     var gl=$('choferTripGalLbl'); if(gl) gl.textContent=t('actualGallons');
     var okb=$('choferTripCompleteOk'); if(okb) okb.textContent='✓ '+t('completeTrip');
+    var status=ov.querySelector('[role=status]');if(!status){status=document.createElement('div');status.setAttribute('role','status');okb.parentNode.before(status);}status.textContent='';
     ov.classList.add('on');
     var ok = $('choferTripCompleteOk');
+    if(ok)ok.disabled=false;
+    $('choferTripOdoEnd').value='';$('choferTripGallons').value='';
     var cancel = $('choferTripCompleteCancel');
     if(cancel) cancel.onclick = function(){ ov.classList.remove('on'); };
     if(ok) ok.onclick = function(){
@@ -15730,15 +15814,16 @@ var _checkSendTimer = setInterval(checkDaysWithoutSend, 30 * 60 * 1000);
           p_dest_lat: pos ? pos.coords.latitude : null,
           p_dest_lng: pos ? pos.coords.longitude : null
         })
-          .then(function(){
+          .then(function(){return rpc('hauler_my_trip_history',{p_tenant_id:TENANT_ID,p_driver_id:C.state.driver.driver_id,p_days:365});})
+          .then(function(rows){
+            if(!(rows||[]).some(function(r){return r.trip_id===tripId && r.status==='completed';}))throw Error('Closeout not verified');
             if(C.state.clockTripId === tripId && C.isClockedIn()){ C.clockOut('trip_complete'); }
             note(t('tripCompleted'));
             ov.classList.remove('on');
             renderTripDetail(tripId);
           }).catch(function(e){
             console.warn('[Chofer] complete trip', e && e.message);
-            note(t('error'));
-            ok.disabled = false; ok.textContent = t('completeTrip');
+            status.textContent=haulMsg('Closeout not confirmed. Check trip history before retrying; do not submit again from this screen.','Cierre sin confirmar. Revise el historial antes de reintentar; no lo envíe otra vez desde esta pantalla.');
           });
       });
     };
