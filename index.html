@@ -24,7 +24,7 @@
 </script>
 <script>
 // V20_21: check versión + ackedVersion para romper loop infinito cuando version.txt≠APP_VERSION
-window.APP_VERSION = 'V21_01_2'; // Maintenance saves require a matching ERP receipt.
+window.APP_VERSION = 'V21_01_3'; // Signed DVIR checklist and defect routing.
 (function(){
   // V20_77: AUTO-LIMPIEZA de _ackedVersion envenenado.
   // Bug detectado: surqueros tocaban "Actualizar ahora" pero el SW interceptaba el reload con HTML viejo.
@@ -13596,12 +13596,16 @@ var _checkSendTimer = setInterval(checkDaysWithoutSend, 30 * 60 * 1000);
   function ensurePreTripBeforeResume(tripId){
     rpc('hauler_my_active_trip', { p_tenant_id: TENANT_ID, p_driver_id: C.state.driver.driver_id }).then(function(rows){
       var trip = (rows && rows.length) ? rows[0] : null;
-      if(!trip || !trip.vehicle_id){ C.navTrip(tripId); return; } // No vehicle assigned yet → can't DVIR
+      if(!trip || !trip.vehicle_id){ note(t('needVehicle')); return; }
       rpc('driver_check_inspection_today', { p_vehicle_id: trip.vehicle_id, p_inspection_type: 'pretrip' }).then(function(insp){
-        if(insp && insp.length){ C.navTrip(tripId); return; } // Pre-Trip already done today → proceed
+        if(insp && insp.length){
+          if(['pass','pass_with_defects'].includes(insp[0].out_overall_result)) C.navTrip(tripId);
+          else note(t('blockedCritical'));
+          return;
+        }
         showDvirGateModal('pretrip', trip, function(){ C.navTrip(tripId); }); // V21_00_5: louder block
-      }).catch(function(){ C.navTrip(tripId); }); // Fail open on RPC error
-    }).catch(function(){ C.navTrip(tripId); });
+      }).catch(function(){ note(window.CHOFER_LANG==='en'?'Pre-trip not verified. Reconnect and retry.':'Inspección sin verificar. Reconéctese y reintente.'); });
+    }).catch(function(){ note(t('error')); });
   }
 
   // V21_00_5: Louder DVIR gate — full-screen modal explaining why driver can't proceed.
@@ -14116,7 +14120,7 @@ var _checkSendTimer = setInterval(checkDaysWithoutSend, 30 * 60 * 1000);
       if(startBtn) startBtn.style.display = 'none';
       if(odoIn && odoIn.parentElement) odoIn.parentElement.style.display = 'none';
       // For pretrip done, mark cached so Time In tab activates
-      if(type === 'pretrip'){ C.state.pretripDone = true; lset('pretripDone','1'); }
+      if(type === 'pretrip'){ C.state.pretripDone = ['pass','pass_with_defects'].includes(row.out_overall_result); lset('pretripDone',C.state.pretripDone?'1':'0'); }
     }).catch(function(e){ console.warn('[Chofer] check_today', e && e.message); if(panel) panel.innerHTML = ''; });
   }
   function loadCarryDefects(){
@@ -14129,9 +14133,7 @@ var _checkSendTimer = setInterval(checkDaysWithoutSend, 30 * 60 * 1000);
       for(var i=0;i<rows.length;i++){
         var d = rows[i];
         var label = L(d) || d.defect_note || d.item_code || '—';
-        h += '<label style="display:flex;align-items:center;gap:8px;font-size:13px;margin:6px 0">'+
-             '<input type="checkbox" class="choferCarryChk" style="width:20px;height:20px"> '+
-             esc(label)+(d.defect_note?(' — '+esc(d.defect_note)):'')+' <span style="opacity:.6">('+esc(t('repaired'))+')</span></label>';
+        h += '<p>'+esc(label)+' · '+esc(d.status)+' · '+esc(d.defect_note||'')+'</p>';
       }
       h += '</div>';
       box.innerHTML = h;
@@ -14144,9 +14146,11 @@ var _checkSendTimer = setInterval(checkDaysWithoutSend, 30 * 60 * 1000);
   }
   function startInspection(type){
     if(!C.state.vehicleId){ note(t('needVehicle')); return; }
-    if(!carryDefectsCleared()){ note(t('carryDefects')); return; }
+    // Open defects are read-only here; drivers must still be able to report unsafe equipment.
     var odo = parseFloat(($('choferDvirOdo')||{}).value) || 0;
-    var btn = $('choferStartInspect'); if(btn){ btn.disabled=true; btn.textContent=t('loading'); }
+    var btn = $('choferStartInspect'), picker=$('choferVehInput'); if(picker) picker.disabled=true;
+    C.state.results={};
+    if(btn){ btn.disabled=true; btn.textContent=t('loading'); }
     rpc('driver_start_inspection', {
       p_driver_id: C.state.driver.driver_id, p_vehicle_id: C.state.vehicleId,
       p_inspection_type: type, p_odometer_reading: odo
@@ -14158,6 +14162,7 @@ var _checkSendTimer = setInterval(checkDaysWithoutSend, 30 * 60 * 1000);
       renderChecklist();
     }).catch(function(e){
       note(t('error')); console.warn('[Chofer] startInspection', e && e.message);
+      if(picker) picker.disabled=false;
       if(btn){ btn.disabled=false; btn.textContent=t('startInspect'); }
     });
   }
@@ -14204,7 +14209,8 @@ var _checkSendTimer = setInterval(checkDaysWithoutSend, 30 * 60 * 1000);
     h += '<button type="button" id="choferComplete" '+bigBtn(t('complete'),'#1f6b3a')+'>'+esc(t('complete'))+'</button>';
     h += '<div style="height:80px"></div>'; // bottom padding so Complete is never under a fixed bar
     box.innerHTML = h;
-    C.state.safeFlag = true; // default safe
+    C.state.safeFlag = null;
+    $('choferSafeYes').style.outline='none';
     wireChecklist();
   }
   function wireChecklist(){
@@ -14213,6 +14219,7 @@ var _checkSendTimer = setInterval(checkDaysWithoutSend, 30 * 60 * 1000);
       oks[i].onclick = (function(btn){ return function(){
         var id = btn.getAttribute('data-id');
         markItem(id, 'ok', '');
+        var nb=btn.closest('[data-item]').querySelector('.choferDefNote'); nb.innerHTML='';nb.style.display='none';
         setRow(id, true);
       }; })(oks[i]);
     }
@@ -14225,14 +14232,16 @@ var _checkSendTimer = setInterval(checkDaysWithoutSend, 30 * 60 * 1000);
         noteBox.innerHTML = '<input class="choferDefInput" type="text" placeholder="'+esc(t('defectNote'))+'" style="'+inputStyle()+'">';
         var inp = noteBox.querySelector('.choferDefInput');
         inp.focus();
-        inp.onblur = function(){ markItem(id, 'defect', inp.value||''); };
+        var severity=btn.getAttribute('data-crit')==='1'?'defect_major':'defect_minor';
+        markItem(id,severity,'');
+        inp.oninput=function(){ C.state.results[id]={status:severity,note:inp.value}; };
+        inp.onblur=function(){ if(inp.value.trim()) markItem(id,severity,inp.value); };
         setRow(id, false);
       }; })(defs[j]);
     }
     var comp = $('choferComplete');
     if(comp){
       comp.onclick = completeInspection;
-      comp.addEventListener('touchend', function(ev){ ev.preventDefault(); completeInspection(); }, {passive:false});
     }
     var yes = $('choferSafeYes'), no = $('choferSafeNo');
     function setSafe(isSafe){
@@ -14250,45 +14259,48 @@ var _checkSendTimer = setInterval(checkDaysWithoutSend, 30 * 60 * 1000);
     if(df) df.style.outline = isOk ? 'none' : '3px solid #ffb3b3';
   }
   function CSS_escape(s){ return String(s).replace(/["\\]/g,'\\$&'); }
-  function markItem(itemId, status, defectNote){
-    C.state.results[itemId] = { status:status, note:defectNote };
-    if(!C.state.inspectionId) return;
-    rpc('driver_save_inspection_result', {
-      p_inspection_id: C.state.inspectionId, p_item_id: itemId,
-      p_status: status, p_defect_note: defectNote || null
-    }).catch(function(e){ console.warn('[Chofer] save_result', e && e.message); });
+  function markItem(itemId,status,defectNote){
+    var id=C.state.inspectionId, results=C.state.results;
+    results[itemId]={status:status,note:defectNote};
+    if(!id || (status!=='ok'&&!defectNote.trim())) return;
+    // Draft saves are best-effort. The signing transaction revalidates and saves the exact displayed answers.
+    rpc('driver_save_inspection_result',{p_inspection_id:id,p_item_id:itemId,p_status:status,p_defect_note:defectNote||null})
+      .catch(function(){ if(C.state.results===results && !C.state.signingInspection) note(window.CHOFER_LANG==='en'?'Draft not confirmed. Keep this checklist open.':'Borrador sin confirmar. Mantenga abierta esta lista.'); });
   }
-  function completeInspection(){
-    console.log('[Chofer] completeInspection called, inspectionId=', C.state.inspectionId, 'safeFlag=', C.state.safeFlag);
-    if(!C.state.inspectionId){
-      note((t('error')||'Error')+': no inspection started — tap OK/Defect on at least one item first');
-      return;
-    }
-    var sig = ($('choferSig')||{}).value || '';
-    var safe = C.state.safeFlag !== false; // default true if undefined
-    var btn = $('choferComplete'); if(btn){ btn.disabled=true; btn.textContent=t('saving'); }
-    rpc('driver_complete_inspection', {
-      p_inspection_id: C.state.inspectionId,
-      p_driver_signature_name: sig,
-      p_notes: safe ? null : 'NOT_SAFE_TO_OPERATE'
-    }).then(function(){
-      note(t('inspectDone'));
-      if(C.state.inspectionType === 'pretrip'){ C.state.pretripDone = true; lset('pretripDone','1'); }
-      C.showTab(C.state.inspectionType === 'pretrip' ? 'timeIn' : 'timeOut');
-    }).catch(function(e){
-      var msg = (e && e.message || '');
-      console.warn('[Chofer] complete error', msg);
-      // 23505 = unique violation: another completed inspection already exists for this vehicle/day/type.
-      // That means the inspection actually succeeded earlier — treat as done and move on.
-      if(/23505|duplicate key|already exists/i.test(msg)){
-        note('✓ Already completed today — continuing');
-        if(C.state.inspectionType === 'pretrip'){ C.state.pretripDone = true; lset('pretripDone','1'); }
-        C.showTab(C.state.inspectionType === 'pretrip' ? 'timeIn' : 'timeOut');
-        return;
-      }
-      note(/critic/i.test(msg) ? t('blockedCritical') : ((t('error')||'Error')+': '+msg.substring(0,120)));
-      if(btn){ btn.disabled=false; btn.textContent=t('complete'); }
+  async function completeInspection(){
+    var id=C.state.inspectionId,btn=$('choferComplete'),box=$('choferChecklist'),type=C.state.inspectionType;
+    if(!id || !btn || btn.disabled || !box) return;
+    function msg(en,es){return window.CHOFER_LANG==='en'?en:es;}
+    var sig=($('choferSig').value||'').trim(),safe=C.state.safeFlag;
+    var items=(C.state.items||[]).map(function(item){
+      var r=C.state.results[item.item_id]||{};
+      return {id:item.item_id,status:r.status||'',note:(r.note||'').trim()};
     });
+    if(!sig || typeof safe!=='boolean' || !items.length || items.some(function(i){return !i.status || (i.status!=='ok' && !i.note); })){
+      note(msg('Answer every item, describe each defect, choose Yes or No for safety, and sign.','Conteste cada punto, describa cada defecto, indique si es seguro y firme.'));return;
+    }
+    if(!safe && !items.some(function(i){return i.status!=='ok';})){
+      note(msg('Mark and describe the unsafe item. Do not operate this vehicle.','Marque y describa el defecto. No opere este vehículo.'));return;
+    }
+    var controls=Array.from(box.querySelectorAll('button,input')).filter(function(el){return !el.disabled;});
+    controls.forEach(function(el){el.disabled=true;}); C.state.signingInspection=id;btn.textContent=t('saving');
+    try{
+      var rows=await rpc('driver_complete_inspection',{p_inspection_id:id,p_driver_signature_name:sig,
+        p_notes:JSON.stringify({format:'dvir-v2',safe:safe,items:items})});
+      var row=Array.isArray(rows)&&rows.length===1&&rows[0];
+      if(!row || row.out_inspection_id!==id || !row.out_completed_at || !['pass','pass_with_defects','fail_oos'].includes(row.out_overall_result)
+        || ((!safe || items.some(function(i){return i.status==='defect_major';})) && row.out_overall_result!=='fail_oos')
+        || (items.some(function(i){return i.status!=='ok';}) && row.out_overall_result==='pass')) throw Error('Invalid receipt');
+      if(C.state.inspectionId!==id || !btn.isConnected) return;
+      var blocked=row.out_overall_result==='fail_oos';
+      if(type==='pretrip'){C.state.pretripDone=!blocked;lset('pretripDone',blocked?'0':'1');}
+      if(blocked){btn.textContent=msg('Saved: OUT OF SERVICE. Do not operate.','Guardado: FUERA DE SERVICIO. No opere el vehículo.');note(btn.textContent);return;}
+      note(row.out_overall_result==='pass_with_defects'?msg('Saved with defects for repair review.','Guardado con defectos para revisión.'):t('inspectDone'));
+      C.showTab(type==='pretrip'?'timeIn':'timeOut');
+    }catch(e){
+      controls.forEach(function(el){el.disabled=false;});btn.textContent=t('complete');
+      note(msg('Not confirmed. Do not treat this inspection as passed. Retry the same checklist.','Sin confirmar. No considere aprobada esta inspección. Reintente con la misma lista.'));
+    }finally{if(C.state.signingInspection===id) C.state.signingInspection=null;}
   }
   WIRE.pretrip  = wireDvir('pretrip');
   WIRE.posttrip = wireDvir('posttrip');
@@ -15184,8 +15196,9 @@ var _checkSendTimer = setInterval(checkDaysWithoutSend, 30 * 60 * 1000);
     var el = $(elId); if(!el || !C.state.vehicleId) return;
     rpc('driver_check_inspection_today', { p_vehicle_id: C.state.vehicleId, p_inspection_type: type }).then(function(rows){
       var row = (rows && rows.length) ? rows[0] : null;
-      el.textContent = row ? t('dvirDoneToday') : t('dvirNotDone');
-      el.style.color = row ? '#7fe3a0' : '#ffd27f';
+      var blocked=row && row.out_overall_result==='fail_oos';
+      el.textContent = blocked ? t('blockedCritical') : row ? t('dvirDoneToday') : t('dvirNotDone');
+      el.style.color = blocked ? '#ffb3b3' : row ? '#7fe3a0' : '#ffd27f';
     }).catch(function(){ el.textContent = t('dvirNotDone'); });
   }
   function runInlineDvir(type){ // V21_00_3: run existing chofer DVIR checklist inline
