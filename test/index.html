@@ -35,7 +35,7 @@
 </script>
 <script>
 // V20_21: check versión + ackedVersion para romper loop infinito cuando version.txt≠APP_VERSION
-window.APP_VERSION = 'V3_0_2_2';
+window.APP_VERSION = 'V3_0_2_5';
 (function(){
   // V20_77: AUTO-LIMPIEZA de _ackedVersion envenenado.
   // Bug detectado: surqueros tocaban "Actualizar ahora" pero el SW interceptaba el reload con HTML viejo.
@@ -1312,6 +1312,12 @@ html.login-locked{overflow:hidden!important;height:100%!important}
     <div id="assignMedBox" style="display:none;margin-bottom:12px"></div>
 
     <p style="font-size:13px;color:#666;margin:14px 0 6px"><b>Toca quiénes trabajaron en esta actividad:</b></p>
+    <!-- V3_0_2_5: Seleccionar todos / Ninguno (todos = los que no chocan de horario) -->
+    <div style="display:flex;gap:8px;margin-bottom:2px">
+      <button type="button" onclick="assignSelAll(1)" style="flex:1;background:#eef1fb;border:1.5px solid #9aa6e0;color:#1a2b8c;border-radius:8px;padding:9px;font-size:12.5px;font-weight:700;cursor:pointer;min-height:44px">✓ Seleccionar todos</button>
+      <button type="button" onclick="assignSelAll(0)" style="flex:1;background:#eef1fb;border:1.5px solid #9aa6e0;color:#1a2b8c;border-radius:8px;padding:9px;font-size:12.5px;font-weight:700;cursor:pointer;min-height:44px">Ninguno</button>
+    </div>
+    <div id="assignSelCount" style="text-align:center;font-size:12px;color:#666;font-weight:600;padding:5px 0"></div>
     <div id="assignWlist" style="background:#f8f9fa;border:1px solid #dee2e6;border-radius:8px;padding:6px;max-height:300px;overflow-y:auto"></div>
 
     <div style="display:flex;gap:8px;margin-top:14px">
@@ -12698,7 +12704,7 @@ function renderAssignWlist(){
   var aIni = (gEl('assignIni')||{}).value || '';
   var aFin = (gEl('assignFin')||{}).value || '';
   var canFilter = !!(aIni && aFin);
-  var hiddenCount = 0;
+  var hiddenCount = 0, _visN = 0; // V3_0_2_5: _visN = cuantos se ven (para "X de Y")
   var html = '';
   for(var i=0; i<workers.length; i++){
     var w = workers[i];
@@ -12710,6 +12716,7 @@ function renderAssignWlist(){
         if(ov){ hiddenCount++; continue; }
       } catch(e){}
     }
+    _visN++;
     var role = w.role || 'trabajador';
     var roleEm = (role === 'chofer' ? '🚌' : (role === 'surquero' ? '👤' : ''));
     var bg = sel ? ';background:#d4edda;border-left:4px solid #28a745;padding-left:8px' : '';
@@ -12728,6 +12735,27 @@ function renderAssignWlist(){
   cont.innerHTML = html;
   var btn = gEl('assignConfirmBtn');
   if(btn) btn.textContent = 'Asignar a ' + _assignSelectedIds.length;
+  var _cnt = gEl('assignSelCount');
+  if(_cnt) _cnt.textContent = _assignSelectedIds.length + ' de ' + _visN + ' seleccionados';
+}
+
+// V3_0_2_5: "Seleccionar todos" / "Ninguno" en Asignar actividad a varios.
+// Todos = todos los que PUEDEN: con horario puesto no palomea a quien choca (son los que la
+// lista ya esconde). Los que ya estaban palomeados se quedan.
+function assignSelAll(v){
+  if(_readOnlyMode) return;
+  if(!v){ _assignSelectedIds = []; renderAssignWlist(); return; }
+  var aIni = (gEl('assignIni')||{}).value || '';
+  var aFin = (gEl('assignFin')||{}).value || '';
+  for(var i=0; i<workers.length; i++){
+    var w = workers[i]; if(!w) continue;
+    if(_assignSelectedIds.indexOf(w.id) >= 0) continue;
+    if(aIni && aFin){
+      try { if(_workerHasOverlapWith(w, aIni, aFin, -1)) continue; } catch(e){}
+    }
+    _assignSelectedIds.push(w.id);
+  }
+  renderAssignWlist();
 }
 
 function toggleAssignWorker(wid_){
@@ -15825,16 +15853,21 @@ function _colMatchesWAct(col, wa){
     // letra grande. Una sola imagen con 65 personas y 40 columnas, despues de que WhatsApp la
     // comprime a ~1600 px, dejaba la letra en 2-3 pixeles (Bedners 13-dic).
     +(function(){
-      var _N=sortedWks.length||1, _n=Math.max(1,Math.ceil(_N/20)), _per=Math.ceil(_N/_n);
-      var _w=Math.max(1400,Math.min(4000,300+60*Math.max(1,totalCols-3)));
+      // V3_0_2_3: hasta 40 trabajadores por imagen (antes 20) y letra mas grande -> mas ancho.
+      var _N=sortedWks.length||1, _n=Math.max(1,Math.ceil(_N/40)), _per=Math.ceil(_N/_n);
+      var _w=Math.max(1600,Math.min(5200,380+76*Math.max(1,totalCols-3)));
       var _base=('Nomina '+(vals.rancho||'')+(_fnSurq?' '+_fnSurq:'')+' '+(vals.fecha||'')+' '+_fnTs);
-      var _h='';
+      var _h='', _L=[];
       for(var _k=0;_k<_n;_k++){
         var _a=_k*_per+1, _b=Math.min((_k+1)*_per,_N);
         var _fn=(_base+(_n>1?' parte '+(_k+1)+' de '+_n:'')).replace(/[^a-zA-Z0-9 _-]/g,'');
         var _pp='{k:'+_k+',n:'+_n+',per:'+_per+',tot:'+_N+',w:'+_w+'}';
+        _L.push('{fn:\''+_fn+'\',pp:'+_pp+'}');
+        // V3_0_2_4: con varias partes ya no hay un boton por parte, hay uno para todas (abajo).
+        if(_n>1) continue;
         _h+='<button id="btnImg_imgPage1_p'+_k+'" onclick="_saveImg(\'imgPage1\',\''+_fn+'\','+_pp+')" style="background:#1a5a9a;color:#fff;border:none;padding:12px 24px;border-radius:8px;font-size:14px;font-weight:700;cursor:pointer;margin:4px;min-height:44px">📷 Imagen Nómina'+(_n>1?' '+(_k+1)+'/'+_n+' <span style="font-weight:400;font-size:12px">(#'+_a+'-'+_b+')</span>':'')+'</button>';
       }
+      if(_n>1) _h='<button id="btnImg_imgPage1_all" data-n="'+_n+'" onclick="_saveAllImg(\'imgPage1\',['+_L.join(',')+'])" style="background:#1a5a9a;color:#fff;border:none;padding:12px 24px;border-radius:8px;font-size:14px;font-weight:700;cursor:pointer;margin:4px;min-height:44px">📷 Imágenes Nómina <span style="font-weight:400;font-size:12px">('+_n+' imágenes, '+_N+' trabajadores)</span></button>';
       return _h;
     })()
     +'<button id="btnImg_imgPage2" onclick="_saveImg(\'imgPage2\',\''+('Analisis '+(vals.rancho||'')+(_fnSurq?' '+_fnSurq:'')+' '+(vals.fecha||'')+' '+_fnTs).replace(/[^a-zA-Z0-9 _-]/g,'')+'\')" style="background:#7a3a9a;color:#fff;border:none;padding:12px 24px;border-radius:8px;font-size:14px;font-weight:700;cursor:pointer;margin:4px;min-height:44px">📷 Imagen Análisis</button>'
@@ -15859,8 +15892,8 @@ function _colMatchesWAct(col, wa){
     // El cuadro de Compartir NO se puede abrir solo: el navegador exige que share()
     // salga del toque del dedo y generar la imagen tarda segundos. Queda como boton
     // VERDE opcional. En iPhone sigue igual: ahi son dos toques por obligacion.
-    +'<scr'+'ipt>var _imgR={},_imgNoteT=null;function _imgPartClone(doc,eid,pp){var e=doc.getElementById(eid);if(!e)return;e.style.width=pp.w+"px";e.style.minWidth="min-content";var st=doc.createElement("style");st.textContent="table{font-size:13px!important;table-layout:auto!important;width:100%!important}th[rowspan]{vertical-align:top!important}th{font-size:11px!important;word-break:normal!important;overflow-wrap:normal!important}td{font-size:13px!important;word-break:normal!important;overflow-wrap:normal!important}.namecol{font-size:13px!important;min-width:210px}.numcol{font-size:12px!important}";(doc.head||doc.body).appendChild(st);var rs=e.querySelectorAll("tbody tr"),wi=0;for(var r=0;r<rs.length;r++){var tr=rs[r],cn=" "+(tr.className||"")+" ";if(cn.indexOf(" wrow ")>=0){if(wi<pp.k*pp.per||wi>=(pp.k+1)*pp.per)tr.parentNode.removeChild(tr);wi++;}else if(cn.indexOf(" erow ")>=0){if(pp.k<pp.n-1)tr.parentNode.removeChild(tr);}else if(pp.k>0){tr.parentNode.removeChild(tr);}}if(pp.n>1){var h=e.querySelector(".hdr");if(h&&h.lastChild){var d=doc.createElement("div");d.style.cssText="font-size:18px;font-weight:900;color:#c00000;align-self:center;text-align:center";d.textContent="PARTE "+(pp.k+1)+" DE "+pp.n+"  -  trabajadores "+(pp.k*pp.per+1)+" a "+Math.min((pp.k+1)*pp.per,pp.tot)+" de "+pp.tot;h.insertBefore(d,h.lastChild);}}}function _imgIsIOS(){var ua=navigator.userAgent||"";if(/iPad|iPhone|iPod/.test(ua))return true;return ua.indexOf("Macintosh")>=0&&navigator.maxTouchPoints>1;}function _imgIsCriOS(){return /CriOS|FxiOS|EdgiOS|OPiOS/.test(navigator.userAgent||"");}function _imgBtn(id){return document.getElementById("btnImg_"+id);}function _imgViewBtn(id,on){var b=_imgBtn(id);if(!b)return;var v=document.getElementById("btnImgVer_"+id);'
-    +'if(!on){if(v&&v.parentNode)v.parentNode.removeChild(v);return;}if(v)return;v=document.createElement("button");v.id="btnImgVer_"+id;v.type="button";v.innerHTML="\\uD83D\\uDC41\\uFE0F Ver para guardar en Fotos";v.style.cssText="background:#1a7a4a;color:#fff;border:none;padding:12px 20px;border-radius:8px;font-size:14px;font-weight:700;cursor:pointer;margin:4px;min-height:44px";v.onclick=function(){_imgViewer(id);};if(b.nextSibling)b.parentNode.insertBefore(v,b.nextSibling);'
+    +'<scr'+'ipt>var _imgR={},_imgNoteT=null;function _imgPartClone(doc,eid,pp){var e=doc.getElementById(eid);if(!e)return;e.style.width=pp.w+"px";e.style.minWidth="min-content";var st=doc.createElement("style");st.textContent="table{font-size:16px!important;table-layout:auto!important;width:100%!important}th[rowspan]{vertical-align:top!important}th{font-size:13px!important;word-break:normal!important;overflow-wrap:normal!important}td{font-size:16px!important;word-break:normal!important;overflow-wrap:normal!important}.namecol{font-size:16px!important;min-width:260px}.numcol{font-size:15px!important}";(doc.head||doc.body).appendChild(st);var rs=e.querySelectorAll("tbody tr"),wi=0;for(var r=0;r<rs.length;r++){var tr=rs[r],cn=" "+(tr.className||"")+" ";if(cn.indexOf(" wrow ")>=0){if(wi<pp.k*pp.per||wi>=(pp.k+1)*pp.per)tr.parentNode.removeChild(tr);wi++;}else if(cn.indexOf(" erow ")>=0){if(pp.k<pp.n-1)tr.parentNode.removeChild(tr);}else if(pp.k>0){tr.parentNode.removeChild(tr);}}if(pp.n>1){var h=e.querySelector(".hdr");if(h&&h.lastChild){var d=doc.createElement("div");d.style.cssText="font-size:24px;font-weight:900;color:#c00000;align-self:center;text-align:center";d.textContent="PARTE "+(pp.k+1)+" DE "+pp.n+"  -  trabajadores "+(pp.k*pp.per+1)+" a "+Math.min((pp.k+1)*pp.per,pp.tot)+" de "+pp.tot;h.insertBefore(d,h.lastChild);}}}function _imgAllLbl(stage){var id="imgPage1_all",b=_imgBtn(id);if(!b)return;var n=b.getAttribute("data-n")||"";if(!b.getAttribute("data-lbl")){b.setAttribute("data-lbl",b.innerHTML);b.setAttribute("data-bg",b.style.background||"#1a5a9a");}if(stage==="ready"){b.innerHTML=(_imgIsIOS()?"💾 Guardar / Compartir las ":"⬇️ Descargar las ")+n+" imágenes";b.style.background="#e07b00";_imgViewBtn(id,_imgIsIOS());}else if(stage==="share"){b.innerHTML="📤 Compartir las "+n+" imágenes";b.style.background="#1a7a4a";_imgViewBtn(id,false);}else if(stage==="busy"){b.innerHTML="⏳ Generando las "+n+" imágenes…";b.style.background="#777";}else{b.innerHTML=b.getAttribute("data-lbl");b.style.background=b.getAttribute("data-bg");_imgViewBtn(id,false);}}function _imgFiles(r){var fs=[];for(var i=0;i<r.parts.length;i++){var p=r.parts[i];if(!p.blob||typeof File!=="function")return null;try{fs.push(new File([p.blob],p.fn+".png",{type:"image/png"}));}catch(e){return null;}}return fs;}function _imgCanShareAll(fs){try{return !!(fs&&fs.length&&navigator.share&&(!navigator.canShare||navigator.canShare({files:fs})));}catch(e){return false;}}function _imgDownloadAll(r){for(var i=0;i<r.parts.length;i++){(function(p,d){setTimeout(function(){_imgR._dl=p;try{_imgDownload("_dl");}catch(e){}_imgR._dl=null;},d);})(r.parts[i],i*800);}}function _imgViewerAll(id){var r=_imgR[id];if(!r||!r.parts)return;_imgNote("");var urls=[],n=r.parts.length;var ov=document.createElement("div");ov.id="_imgOv";ov.className="nopr";ov.style.cssText="position:fixed;left:0;top:0;right:0;bottom:0;background:#000;z-index:999999;overflow:auto;-webkit-overflow-scrolling:touch;text-align:center";var bar=document.createElement("div");bar.style.cssText="position:sticky;top:0;z-index:2;background:#e07b00;color:#fff;padding:13px 10px;font:700 15px/1.4 Arial,sans-serif";bar.innerHTML="👇 MANTÉN PRESIONADA cada imagen y elige “Guardar en Fotos”"+(_imgIsCriOS()?" o “Guardar imagen”":"")+"<div style=\\"font-weight:400;font-size:12px;margin-top:5px\\">Son "+n+" imágenes: baja y guarda las "+n+".</div>";ov.appendChild(bar);for(var i=0;i<n;i++){var p=r.parts[i],src=null;try{if(p.blob&&window.URL&&URL.createObjectURL){src=URL.createObjectURL(p.blob);urls.push(src);}}catch(e){src=null;}if(!src)src=p.du;var lb=document.createElement("div");lb.style.cssText="color:#fff;font:700 16px Arial,sans-serif;padding:16px 8px 6px";lb.textContent="Imagen "+(i+1)+" de "+n;var im=document.createElement("img");im.src=src;im.alt=p.fn;im.style.cssText="display:block;width:100%;height:auto;margin:0 auto;background:#fff;-webkit-touch-callout:default;-webkit-user-select:auto;user-select:auto";ov.appendChild(lb);ov.appendChild(im);}var cl=document.createElement("button");cl.textContent="Cerrar";cl.style.cssText="margin:14px auto 34px;display:block;background:#fff;color:#333;border:none;padding:14px 28px;border-radius:8px;font-size:15px;font-weight:700;min-height:44px;cursor:pointer";cl.onclick=function(){for(var j=0;j<urls.length;j++){try{URL.revokeObjectURL(urls[j]);}catch(e){}}try{ov.parentNode.removeChild(ov);}catch(e2){}};ov.appendChild(cl);document.body.appendChild(ov);}function _imgDeliverAll(id){var r=_imgR[id];if(!r||!r.parts)return;var n=r.parts.length,fs=_imgFiles(r);if(_imgCanShareAll(fs)){try{navigator.share({files:fs}).then(function(){_imgNote("✅ Listo, ya compartiste las "+n+" imágenes."+(r.bajada?" También quedaron en Descargas.":""),"#1a7a4a",15000);})["catch"](function(err){if(err&&err.name==="AbortError")return;if(_imgIsIOS()){_imgViewerAll(id);return;}_imgNote("⚠️ No se pudo abrir Compartir"+(r.bajada?", pero las "+n+" imágenes YA están en tu carpeta de Descargas.":"."),"#e07b00",15000);});return;}catch(e){}}if(_imgIsIOS()){_imgViewerAll(id);return;}if(!r.bajada){_imgDownloadAll(r);r.bajada=true;}_imgNote("✅ Las "+n+" imágenes están en tu carpeta de Descargas.","#1a7a4a",15000);}function _saveAllImg(eid,L){var id=eid+"_all";var el=document.getElementById(eid);if(!el){alert("No se encontró el contenido de esa hoja");return;}if(_imgR[id]&&_imgR[id].parts){_imgDeliverAll(id);return;}if(_imgR[id]&&_imgR[id].busy)return;if(typeof html2canvas==="undefined"){alert("⚠️ No se pudo cargar el generador de imágenes (html2canvas).\\n\\nSe baja de internet la PRIMERA vez que abres esta hoja. Conéctate a datos o WiFi, cierra esta hoja y vuélvela a generar.\\n\\nMientras tanto usa \\"Imprimir / Guardar PDF\\": ese NO necesita internet.");return;}_imgDrop(id);_imgR[id]={busy:true};_imgAllLbl("busy");var t=document.querySelectorAll(".nopr");for(var i0=0;i0<t.length;i0++){if(t[i0].id!=="_imgNote")t[i0].style.display="none";}var parts=[],i=0;function vis(){for(var j=0;j<t.length;j++)t[j].style.display="";}function falla(msg){vis();_imgR[id]=null;_imgFail(id,msg);}function listo(){vis();var r={parts:parts};_imgR[id]=r;var n=parts.length;if(!_imgIsIOS()){_imgDownloadAll(r);r.bajada=true;if(_imgCanShareAll(_imgFiles(r))){_imgAllLbl("share");_imgNote("✅ Se descargaron las "+n+" imágenes.<div style=\\"font-weight:400;font-size:11px;margin-top:5px\\">Para mandarlas por WhatsApp toca el botón VERDE “Compartir las "+n+" imágenes”: se van todas juntas.</div>","#1a7a4a",15000);}else{_imgR[id]=null;_imgAllLbl("idle");_imgNote("✅ Se descargaron las "+n+" imágenes.<div style=\\"font-weight:400;font-size:11px;margin-top:5px\\">Están en tu carpeta de Descargas.</div>","#1a7a4a",15000);}return;}_imgAllLbl("ready");_imgNote("✅ Las "+n+" imágenes están listas.<br>Toca el botón <b>NARANJA</b> para mandarlas todas juntas, o el <b>VERDE</b> para verlas y guardarlas en Fotos.<div style=\\"font-weight:400;font-size:11px;margin-top:5px\\">Son dos toques a propósito: el iPhone solo deja compartir en el instante en que tocas.</div>","#e07b00",15000);}function sig(){if(i>=L.length){listo();return;}var q=L[i],pp=q.pp;_imgNote("⏳ Generando imagen "+(i+1)+" de "+L.length+"… no cierres esta hoja.","#1a5a9a");var W=pp.w,Hq=420+38*pp.per,px=_imgIsIOS()?14e6:24e6,sc=Math.min(3,Math.sqrt(px/(W*Hq)),12000/W);if(!(sc>0)||sc<1)sc=1;html2canvas(el,{scale:sc,backgroundColor:"#ffffff",useCORS:true,scrollX:0,scrollY:0,windowWidth:W,onclone:function(d){_imgPartClone(d,eid,pp);}}).then(function(c){if(!c||!c.width||!c.height){falla("El navegador no pudo dibujar la imagen "+(i+1)+": el lienzo quedó vacío.");return;}_imgToBlob(c,function(blob,du){if((!blob||blob.size<1000)&&(!du||du.length<1000)){falla("La imagen "+(i+1)+" salió vacía: la hoja es demasiado grande para este teléfono ("+c.width+"×"+c.height+" px).");return;}parts.push({fn:q.fn,blob:blob,du:blob?null:du,w:c.width,h:c.height});try{c.width=0;c.height=0;}catch(e3){}i++;setTimeout(sig,30);});})["catch"](function(e){falla("Error al generar la imagen "+(i+1)+": "+((e&&e.message)||e));});}sig();}function _imgIsIOS(){var ua=navigator.userAgent||"";if(/iPad|iPhone|iPod/.test(ua))return true;return ua.indexOf("Macintosh")>=0&&navigator.maxTouchPoints>1;}function _imgIsCriOS(){return /CriOS|FxiOS|EdgiOS|OPiOS/.test(navigator.userAgent||"");}function _imgBtn(id){return document.getElementById("btnImg_"+id);}function _imgViewBtn(id,on){var b=_imgBtn(id);if(!b)return;var v=document.getElementById("btnImgVer_"+id);'
+    +'if(!on){if(v&&v.parentNode)v.parentNode.removeChild(v);return;}if(v)return;v=document.createElement("button");v.id="btnImgVer_"+id;v.type="button";v.innerHTML="\\uD83D\\uDC41\\uFE0F Ver para guardar en Fotos";v.style.cssText="background:#1a7a4a;color:#fff;border:none;padding:12px 20px;border-radius:8px;font-size:14px;font-weight:700;cursor:pointer;margin:4px;min-height:44px";v.onclick=function(){if(_imgR[id]&&_imgR[id].parts)_imgViewerAll(id);else _imgViewer(id);};if(b.nextSibling)b.parentNode.insertBefore(v,b.nextSibling);'
     +'else b.parentNode.appendChild(v);}function _imgSetBtn(id,stage){var b=_imgBtn(id);if(!b)return;if(!b.getAttribute("data-lbl")){b.setAttribute("data-lbl",b.innerHTML);b.setAttribute("data-bg",b.style.background||"#1a5a9a");}if(stage==="ready"){b.innerHTML=_imgIsIOS()?"\\uD83D\\uDCBE Guardar / Compartir imagen":"\\u2B07\\uFE0F Descargar imagen";b.style.background="#e07b00";_imgViewBtn(id,_imgIsIOS());}else if(stage==="share"){b.innerHTML="\\uD83D\\uDCE4 Compartir imagen";b.style.background="#1a7a4a";_imgViewBtn(id,false);}else{b.innerHTML=b.getAttribute("data-lbl");b.style.background=b.getAttribute("data-bg");'
     +'_imgViewBtn(id,false);}}function _imgNote(msg,bg,ms){if(_imgNoteT){clearTimeout(_imgNoteT);_imgNoteT=null;}var n=document.getElementById("_imgNote");if(n&&n.parentNode)n.parentNode.removeChild(n);if(!msg)return;n=document.createElement("div");n.id="_imgNote";n.className="nopr";n.style.cssText="position:fixed;left:8px;right:8px;bottom:8px;z-index:99998;background:"+(bg||"#333")+";color:#fff;padding:12px 14px;border-radius:10px;font:700 14px/1.45 Arial,sans-serif;text-align:center;'
     +'box-shadow:0 3px 14px rgba(0,0,0,.4)";n.style.cursor="pointer";n.innerHTML=msg+(ms>0?"<div style=\\"font-weight:400;font-size:10px;opacity:.9;margin-top:6px\\">Este aviso se cierra solo en "+Math.round(ms/1000)+" s. Puedes cerrarlo ya con un toque.</div>":"");n.onclick=function(){_imgNote("");};document.body.appendChild(n);if(ms>0){_imgNoteT=setTimeout(function(){_imgNoteT=null;var z=document.getElementById("_imgNote");if(z&&z.parentNode)z.parentNode.removeChild(z);},ms);}}function _imgDrop(except){for(var k in _imgR){if(k!==except&&_imgR[k]){_imgR[k]=null;_imgSetBtn(k,"idle");}}}function _imgFail(id,msg){_imgNote("");_imgSetBtn(id,"idle");_imgR[id]=null;alert("\\u26A0\\uFE0F "+msg+"\\n\\nQue puedes hacer:\\n\\u2022 Usa \\"Imprimir / Guardar PDF\\" (ese siempre funciona).\\n\\u2022 O genera la hoja por finca / por turno para que salga menos ancha.");'
@@ -15873,7 +15906,7 @@ function _colMatchesWAct(col, wa){
     +'}}if(!href)return false;try{var a=document.createElement("a");a.download=r.fn+".png";a.href=href;a.style.display="none";document.body.appendChild(a);a.click();setTimeout(function(){try{document.body.removeChild(a);}catch(e10){}if(isBlob){try{URL.revokeObjectURL(href);}catch(e11){}}},4000);return true;}catch(e12){return false;}}function _imgDeliver(id){var r=_imgR[id];if(!r)return;var name=r.fn+".png",f=null;try{if(typeof File==="function"&&r.blob)f=new File([r.blob],name,{type:"image/png"});'
     +'}catch(e){f=null;}var _cs=!!(f&&navigator.share&&(!navigator.canShare||navigator.canShare({files:[f]})));if(r.bajada){if(_cs){try{navigator.share({files:[f]}).then(function(){_imgNote("\\u2705 Listo, ya la compartiste. La imagen tambien quedo en Descargas.","#1a7a4a",15000);}).catch(function(err){if(err&&err.name==="AbortError")return;_imgNote("\\u26A0\\uFE0F No se pudo abrir Compartir, pero la imagen YA esta en tu carpeta de Descargas.","#e07b00",15000);});return;}catch(e15){}}_imgNote("\\u2705 La imagen ya esta en tu carpeta de Descargas.","#1a7a4a",15000);return;}if(!_imgIsIOS()&&_imgDownload(id)){var _m="\\u2705 Imagen descargada: "+name;if(_cs){_m+="<div style=\\"font-weight:400;font-size:11px;margin-top:5px\\">Tambien se abrio el cuadro de Compartir, por si la quieres mandar ahora.</div>";try{navigator.share({files:[f]})["catch"](function(){});}catch(e14){}}else{_m+="<div style=\\"font-weight:400;font-size:11px;margin-top:5px\\">Esta en tu carpeta de Descargas.</div>";}_imgNote(_m,"#1a7a4a",15000);_imgSetBtn(id,"idle");_imgR[id]=null;return;}if(_cs){try{navigator.share({files:[f]}).then(function(){_imgNote("\\u2705 Listo. Si no la ves en Fotos, usa el bot\\u00F3n VERDE y mant\\u00E9n presionada la imagen.","#1a7a4a",15000);}).catch(function(err){if(err&&err.name==="AbortError")return;_imgViewer(id);});return;}catch(e13){}}if(_imgIsIOS()){_imgViewer(id);return;}if(_imgDownload(id)){_imgNote("\\u2705 Imagen descargada: "+name,"#1a7a4a",15000);'
     +'_imgSetBtn(id,"idle");_imgR[id]=null;return;}_imgViewer(id);}function _saveImg(id,fn,pp){var _eid=id;var el=document.getElementById(id);if(pp)id=id+"_p"+pp.k;if(!el){alert("No se encontr\\u00F3 el contenido de esa hoja");return;}if(_imgR[id]&&_imgR[id].fn===fn){_imgDeliver(id);return;}if(typeof html2canvas==="undefined"){alert("\\u26A0\\uFE0F No se pudo cargar el generador de im\\u00E1genes (html2canvas).\\n\\nSe baja de internet la PRIMERA vez que abres esta hoja. Con\\u00E9ctate a datos o WiFi, cierra esta hoja y vu\\u00E9lvela a generar.\\n\\nMientras tanto usa \\"Imprimir / Guardar PDF\\": ese NO necesita internet.");'
-    +'return;}_imgDrop(id);_imgR[id]=null;_imgSetBtn(id,"idle");var t=document.querySelectorAll(".nopr");for(var i=0;i<t.length;i++)t[i].style.display="none";_imgNote("\\u23F3 Generando imagen\\u2026 no cierres esta hoja.","#1a5a9a");var _W=el.scrollWidth||el.offsetWidth||1,_H=el.scrollHeight||el.offsetHeight||1;var _sc=Math.min(2,4000/_W,4000/_H);if(!(_sc>0))_sc=1;if(_sc>2)_sc=2;if(_sc<0.75)_sc=0.75;var _o={scale:_sc,backgroundColor:"#ffffff",useCORS:true,scrollX:0,scrollY:0,windowWidth:_W,width:_W};if(pp){_W=pp.w;_sc=Math.min(2,4200/_W);_o={scale:_sc,backgroundColor:"#ffffff",useCORS:true,scrollX:0,scrollY:0,windowWidth:_W,onclone:function(d){_imgPartClone(d,_eid,pp);}};}html2canvas(el,_o).then(function(c){for(var j=0;'
+    +'return;}_imgDrop(id);_imgR[id]=null;_imgSetBtn(id,"idle");var t=document.querySelectorAll(".nopr");for(var i=0;i<t.length;i++)t[i].style.display="none";_imgNote("\\u23F3 Generando imagen\\u2026 no cierres esta hoja.","#1a5a9a");var _W=el.scrollWidth||el.offsetWidth||1,_H=el.scrollHeight||el.offsetHeight||1;var _sc=Math.min(2,4000/_W,4000/_H);if(!(_sc>0))_sc=1;if(_sc>2)_sc=2;if(_sc<0.75)_sc=0.75;var _o={scale:_sc,backgroundColor:"#ffffff",useCORS:true,scrollX:0,scrollY:0,windowWidth:_W,width:_W};if(pp){_W=pp.w;var _Hq=420+38*pp.per,_px=_imgIsIOS()?14e6:24e6;_sc=Math.min(3,Math.sqrt(_px/(_W*_Hq)),12000/_W);if(!(_sc>0))_sc=1;if(_sc<1)_sc=1;_o={scale:_sc,backgroundColor:"#ffffff",useCORS:true,scrollX:0,scrollY:0,windowWidth:_W,onclone:function(d){_imgPartClone(d,_eid,pp);}};}html2canvas(el,_o).then(function(c){for(var j=0;'
     +'j<t.length;j++)t[j].style.display="";if(!c||!c.width||!c.height){_imgFail(id,"El navegador no pudo dibujar la hoja: el lienzo qued\\u00F3 vac\\u00EDo.");return;}_imgToBlob(c,function(blob,du){if((!blob||blob.size<1000)&&(!du||du.length<1000)){_imgFail(id,"La imagen sali\\u00F3 vac\\u00EDa: la hoja es demasiado ancha para este tel\\u00E9fono ("+c.width+"\\u00D7"+c.height+" px).");return;}_imgR[id]={fn:fn,blob:blob,du:du,c:c,w:c.width,h:c.height};if(!_imgIsIOS()&&_imgDownload(id)){_imgR[id].bajada=true;var _f5=null;try{if(typeof File==="function"&&blob)_f5=new File([blob],fn+".png",{type:"image/png"});}catch(e16){_f5=null;}var _cs5=!!(_f5&&navigator.share&&(!navigator.canShare||navigator.canShare({files:[_f5]})));if(_cs5){_imgSetBtn(id,"share");_imgNote("\\u2705 Imagen descargada: "+fn+".png"+"<div style=\\"font-weight:400;font-size:11px;margin-top:5px\\">"+"Si la quieres mandar por WhatsApp, toca el boton VERDE \\u201CCompartir imagen\\u201D.</div>","#1a7a4a",15000);}else{_imgSetBtn(id,"idle");_imgNote("\\u2705 Imagen descargada: "+fn+".png"+"<div style=\\"font-weight:400;font-size:11px;margin-top:5px\\">"+"Esta en tu carpeta de Descargas.</div>","#1a7a4a",15000);}return;}'
     +'_imgSetBtn(id,"ready");_imgNote("\\u2705 Imagen lista ("+c.width+"\\u00D7"+c.height+" px)."+(_imgIsIOS()?"<br>Toca el bot\\u00F3n <b>NARANJA</b> para compartirla, o el <b>VERDE</b> para verla y guardarla en Fotos.<div style=\\"font-weight:400;font-size:11px;margin-top:5px\\">Son dos toques a prop\\u00F3sito: el iPhone solo deja guardar o compartir en el instante en que tocas.</div>":"<br>Ahora toca el bot\\u00F3n <b>NARANJA</b> \\u201CDescargar imagen\\u201D.<div style=\\"font-weight:400;font-size:11px;margin-top:5px\\">Se guarda en Descargas y luego se abre el cuadro de Compartir.</div>"),"#e07b00",15000);'
     +'});}).catch(function(e){for(var k2=0;k2<t.length;k2++)t[k2].style.display="";_imgFail(id,"Error al generar la imagen: "+((e&&e.message)||e));});}if(!document.getElementById("imgPage2")){var _ba=document.getElementById("btnImg_imgPage2");if(_ba)_ba.style.display="none";}'
@@ -18000,6 +18033,7 @@ function renderGrpPart(gi){
   var h  = '<div class="gpl-rows">';
   var any = false;
   var hiddenCount = 0; // V20_137 FIX 1: contar workers ocultos por overlap para nota informativa
+  var _visG = 0, _selG = 0; // V3_0_2_5: contador "X de Y seleccionados"
   for(var i=0;i<workers.length;i++){
     var w   = workers[i];
     if(!w) continue;
@@ -18014,7 +18048,7 @@ function renderGrpPart(gi){
       var _ovHide = _workerHasOverlapWith(w, gIni, gFin, gi);
       if(_ovHide){ hiddenCount++; continue; }
     }
-    any = true;
+    any = true; _visG++; if(on) _selG++;
     var mark = on ? '✓' : '○';
     var rowCls = 'gp-row' + (on?' on':'');
     h += '<div class="'+rowCls+'" onclick="togGrpPart('+gi+','+w.id+')">'
@@ -18029,7 +18063,39 @@ function renderGrpPart(gi){
        + 'ℹ️ ' + hiddenCount + ' trabajador(es) oculto(s) por translape de horario.'
        + '</div>';
   }
-  el.innerHTML = any ? h : '<span style="color:var(--gr);font-size:12px">Agrega trabajadores primero</span>';
+  // V3_0_2_5: Seleccionar todos / Ninguno tambien dentro de la tarjeta ya creada
+  var _bar = '<div style="display:flex;gap:8px;margin-bottom:2px">'
+    + '<button type="button" onclick="grpPartAll('+gi+',1)" style="flex:1;background:var(--gp);border:1.5px solid var(--g2);color:var(--g);border-radius:8px;padding:9px;font-size:12.5px;font-weight:700;cursor:pointer;min-height:44px">✓ Seleccionar todos</button>'
+    + '<button type="button" onclick="grpPartAll('+gi+',0)" style="flex:1;background:var(--gp);border:1.5px solid var(--g2);color:var(--g);border-radius:8px;padding:9px;font-size:12.5px;font-weight:700;cursor:pointer;min-height:44px">Ninguno</button>'
+    + '</div>'
+    + '<div style="text-align:center;font-size:12px;color:var(--gr);font-weight:600;padding:5px 0">' + _selG + ' de ' + _visG + ' seleccionados</div>';
+  el.innerHTML = any ? (_bar + h) : '<span style="color:var(--gr);font-size:12px">Agrega trabajadores primero</span>';
+}
+
+// V3_0_2_5: Seleccionar todos / Ninguno en la tarjeta grupal ya creada.
+// Todos = los que PUEDEN: salta a quien choca con el horario de la grupal (los que la lista
+// esconde) y, como red, a quien checkOverlapsInWorker rechace (la misma de togGrpPart).
+function grpPartAll(gi, v){
+  if(_readOnlyMode) return;
+  var g = grpActs[gi]; if(!g) return;
+  if(!v){
+    g.participantes = [];
+  } else {
+    var gIni = (g.vars && g.vars.ini) || '', gFin = (g.vars && g.vars.fin) || '';
+    for(var i=0; i<workers.length; i++){
+      var w = workers[i]; if(!w) continue;
+      if(g.participantes.indexOf(w.id) >= 0) continue;
+      if(gIni && gFin){
+        try { if(_workerHasOverlapWith(w, gIni, gFin, gi)) continue; } catch(e){}
+      }
+      g.participantes.push(w.id);
+      var ov = checkOverlapsInWorker(w);
+      if(!ov.ok) g.participantes.pop();
+    }
+  }
+  renderGrpPart(gi);
+  calcGrpAct(gi);
+  autoSave();
 }
 
 /* ============================================================
