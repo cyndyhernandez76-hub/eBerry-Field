@@ -35,7 +35,7 @@
 </script>
 <script>
 // V20_21: check versión + ackedVersion para romper loop infinito cuando version.txt≠APP_VERSION
-window.APP_VERSION = 'V3_0_2_5';
+window.APP_VERSION = 'V3_0_2_6';
 (function(){
   // V20_77: AUTO-LIMPIEZA de _ackedVersion envenenado.
   // Bug detectado: surqueros tocaban "Actualizar ahora" pero el SW interceptaba el reload con HTML viejo.
@@ -5454,6 +5454,17 @@ function _grpUsesMotor(act){
 }
 
 // _grpReadMotorInputs: construye userInputs={H:val, I:val, ...} desde g.vars.inputs.
+// V3_0_2_6: total de cajas de una grupal. Si usa el MOTOR y el cuadrito da algo, GANA el cuadrito.
+// Antes ganaba vars.totalC (legacy): un día recargado de Sheets trae totalC=lo que se envió ANTES;
+// si el surquero corregía el cuadrito (3060 -> 2880, Atlantic 18-dic), pantalla decía 2880 pero
+// PDF, imagen, análisis, invoice y el ENVÍO a payroll seguían con 3060.
+function _grpCajasTotal(g, act){
+  var tc = parseFloat(g && g.vars && g.vars.totalC) || 0;
+  if(act && typeof _grpUsesMotor==='function' && _grpUsesMotor(act)){
+    try { var m = computeQty(act, _grpReadMotorInputs(g), 1); if(m!=null && isFinite(m) && m>0) return m; } catch(e){}
+  }
+  return tc;
+}
 function _grpReadMotorInputs(g){
   var inputs = {};
   if(g && g.vars && g.vars.inputs){
@@ -9857,7 +9868,7 @@ function buildAnalisis(){
           qtyPP82 = (metros82/_factA82)/np82;
         }
       } else if(ct82 === 'cajas'){
-        var totalC82 = parseFloat(ga82.vars && ga82.vars.totalC)||0;
+        var totalC82 = _grpCajasTotal(ga82, gact82); // V3_0_2_6
         qtyPP82 = totalC82/np82;
         price82 = parseFloat(ga82.vars && ga82.vars.precioC) || gact82.p || 0.80;
       } else {
@@ -14652,7 +14663,7 @@ function _colMatchesWAct(col, wa){
       col_={med:(g_.vars&&g_.vars._med)||null, paga:(g_.vars&&g_.vars.paga)||'', label:(gact_.en||gact_.es), ct:'puertas', perPersona:{}, totalVal:puertas_, np:np_, precio:gact_.p, unitLabel:'Doors p/p', finca:g_.vars.finca||'', ini:g_.vars.ini||'', fin:g_.vars.fin||'', lIni:(g_.vars.lonches&&g_.vars.lonches[0]?g_.vars.lonches[0].ini:''), lFin:(g_.vars.lonches&&g_.vars.lonches[0]?g_.vars.lonches[0].fin:''), anchoCama:anchoCama_, gact:gact_, grandAcres:grandAcres_, isAcresInput:_isAcresInputCol_};
       for(var pi_=0;pi_<g_.participantes.length;pi_++) col_.perPersona[g_.participantes[pi_]]=ppx_;
     } else if(ct_==='cajas'){
-      var totalC_=parseFloat(g_.vars.totalC)||0;
+      var totalC_=_grpCajasTotal(g_, gact_); // V3_0_2_6: el cuadrito del motor gana al total legacy
       // V1_0_0_11 FIX: VarBox DATA-DRIVEN (motor V20_177, ej "Empaque" Pieces) guarda la cantidad
       // en vars.inputs (no vars.totalC legacy). grpCalcType manda VarBox a esta rama 'cajas' ANTES
       // del else con motor → el grupal se OMITÍA del PDF (totalC_=0 → continue) aunque la pantalla
@@ -15768,7 +15779,7 @@ function _colMatchesWAct(col, wa){
             else puertas171 = metros171/100;
             qtyPP171 = puertas171/np171;
           } else if(ct171 === 'cajas'){
-            var totalC171 = parseFloat(ga171.vars && ga171.vars.totalC)||0;
+            var totalC171 = _grpCajasTotal(ga171, gact171); // V3_0_2_6
             qtyPP171 = totalC171/np171;
             price171 = parseFloat(ga171.vars && ga171.vars.precioC) || price171;
           } else {
@@ -16744,10 +16755,15 @@ function _sendToSheetsCore() {
       var totalC = parseFloat(g.vars.totalC) || 0;
       // V1_0_0_11 FIX: VarBox DATA-DRIVEN (motor) guarda cantidad en vars.inputs, no totalC legacy.
       // Sin esto los grupales "Empaque" NO llegaban a FIELD_DROP (qtyPerPerson=0 → continue).
-      if(totalC){
+      // V3_0_2_6: si el motor da cantidad, GANA (antes ganaba totalC viejo del Sheet → mandaba 3060 en vez de 2880).
+      var _qC26 = 0;
+      if(typeof _grpUsesMotor==='function' && _grpUsesMotor(act)){
+        try { var _qC=computeQty(act, _grpReadMotorInputs(g), np); _qC26=(_qC==null||!isFinite(_qC))?0:_qC; } catch(eC){}
+      }
+      if(_qC26 > 0){
+        qtyPerPerson = _qC26;
+      } else if(totalC){
         qtyPerPerson = totalC / np;
-      } else if(typeof _grpUsesMotor==='function' && _grpUsesMotor(act)){
-        try { var _qC=computeQty(act, _grpReadMotorInputs(g), np); qtyPerPerson=(_qC==null||isNaN(_qC))?0:_qC; } catch(eC){}
       }
       // V20_114: precio del MASTER siempre gana. Antes el surquero podía sobrescribir vía vars.precioC editable.
       // En modo lectura respetar g.vars.precioC original (sintético del payload).
@@ -20419,7 +20435,7 @@ function buildInvoiceAutoData(){
       });
     } else if(ct === 'cajas'){
       // Upsilon2: el campo se llama totalC en vars (no totalCajas)
-      var totalCajas = parseFloat(v.totalC) || parseFloat(v.totalCajas) || 0;
+      var totalCajas = _grpCajasTotal(ga, gact) || parseFloat(v.totalCajas) || 0; // V3_0_2_6
       // V1_0_0_11 FIX: VarBox DATA-DRIVEN (motor) guarda cantidad en vars.inputs, no totalC legacy.
       if(!totalCajas && typeof _grpUsesMotor==='function' && _grpUsesMotor(gact)){
         try { var _tcI=computeQty(gact, _grpReadMotorInputs(ga), 1); if(_tcI!=null && !isNaN(_tcI)) totalCajas=_tcI; } catch(eI){}
