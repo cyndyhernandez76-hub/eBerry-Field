@@ -35,7 +35,7 @@
 </script>
 <script>
 // V20_21: check versión + ackedVersion para romper loop infinito cuando version.txt≠APP_VERSION
-window.APP_VERSION = 'V3_0_2_6';
+window.APP_VERSION = 'V3_0_2_7';
 (function(){
   // V20_77: AUTO-LIMPIEZA de _ackedVersion envenenado.
   // Bug detectado: surqueros tocaban "Actualizar ahora" pero el SW interceptaba el reload con HTML viejo.
@@ -3087,6 +3087,25 @@ function populateRanchoDropdown(ioe, defaultRancho, isAdmin){
   onRanchoChange();
 }
 
+// V3_0_2_7: solo re-filtra el catalogo de labores al rancho dado. NO archiva ni pregunta
+// (eso es de onRanchoChange). Lo usa loadDay: antes ponia el rancho del dia en el cuadro pero
+// dejaba el catalogo del rancho anterior -> Warehouse mostraba labores de campo, "Editar"
+// decia "Actividad no encontrada" y las grupales no se encontraban (gai -1).
+function _filtrarActsDelRancho(rNombre){
+  var r = String(rNombre||'').toLowerCase().trim();
+  if(!r || typeof ALL_ACTS === 'undefined' || !ALL_ACTS) return false;
+  var _a = [], _g = [];
+  for(var i=0;i<ALL_ACTS.length;i++){
+    var farm = (ALL_ACTS[i].farm||'').toLowerCase().trim();
+    if(farm !== r) continue;
+    if((ALL_ACTS[i].modo||'Individual').toLowerCase().trim() === 'grupal') _g.push(ALL_ACTS[i]);
+    else _a.push(ALL_ACTS[i]);
+  }
+  if(!_a.length && !_g.length) return false; // rancho sin catalogo: no tocar lo que hay
+  ACTS = _a.length ? _a : FALLBACK_ACTS.filter(function(a){ return a.modo !== 'Grupal'; });
+  GRUPAL_ACTS = _g.length ? _g : FALLBACK_GRUPAL_ACTS;
+  return true;
+}
 function onRanchoChange(){
   // ── V1_0_0_82: un dia por rancho ──────────────────────────────────────────
   // Antes, cambiar de rancho dejaba en pantalla a los trabajadores del anterior y
@@ -13604,6 +13623,11 @@ function loadDay(key, _opts){
         }
       }
     } catch(e){ console.warn("[V2_0_1_7] no se pudo corregir el rancho del dia:", e.message); }
+    // V3_0_2_7: catalogo de labores DEL RANCHO DEL DIA (ver _filtrarActsDelRancho)
+    try {
+      var _rDia = gVal('rancho') || (d.v && d.v.rancho) || '';
+      if(_filtrarActsDelRancho(_rDia)) _lastRancho = _rDia;
+    } catch(e){ console.warn('[V3_0_2_7] no se pudo filtrar el catalogo del dia:', e.message); }
     if(d.w)workers=d.w; if(d.id)wid=d.id;
     if(d.ep)estP=d.ep; if(d.hp)hilP=d.hp; if(d.cp)cajasP=d.cp;
     // V20_111 FIX 1: cargar también grupales, ausencias y dayFlow (antes solo workers)
@@ -13640,6 +13664,32 @@ function loadDay(key, _opts){
         }
       }
     }
+    // V3_0_2_7: dia que viene de Sheets / archivo de recuperacion trae el total en vars.totalC
+    // pero el cuadrito del motor (vars.inputs) vacio -> el surquero veia "Cajas" en blanco.
+    // Si la actividad tiene UN solo cuadrito, se llena con ese total. No cambia el numero del
+    // PDF/envio (_grpCajasTotal ya usaba totalC); solo lo hace visible y editable.
+    try {
+      for(var _sgi=0; grpActs && _sgi<grpActs.length; _sgi++){
+        var _sg = grpActs[_sgi];
+        if(!_sg || !_sg.vars) continue;
+        var _sAct = GRUPAL_ACTS[_sg.gai];
+        if(!_sAct || !_grpUsesMotor(_sAct)) continue;
+        var _req = getRequiredInputs(_sAct) || [];
+        if(_req.length !== 1) continue;
+        if(!_sg.vars.inputs) _sg.vars.inputs = {};
+        var _cur = _sg.vars.inputs[_req[0].column];
+        if(_cur != null && String(_cur).trim() !== '') continue;
+        var _tot = parseFloat(_sg.vars.totalC) || parseFloat(_sg.vars.totalP) || 0;
+        // se DESPEJA como en _enterReadOnly (V2_0_0_31): VarBox da el mismo total; VarDoor
+        // (cuadrito en Acres, total en puertas) no se infla.
+        var _uno = {}; _uno[_req[0].column] = 1;
+        var _tasa = computeQty(_sAct, _uno, 1);
+        if(_tot > 0 && _tasa != null && isFinite(_tasa) && _tasa > 0){
+          _sg.vars.inputs[_req[0].column] = Math.round((_tot/_tasa)*100)/100;
+          console.warn('[V3_0_2_7] cuadrito llenado con el total guardado:', _sg.esName, _sg.vars.inputs[_req[0].column]);
+        }
+      }
+    } catch(e){ console.warn('[V3_0_2_7] llenar cuadrito:', e.message); }
     // V20_111 FIX 4: resync wid después de cargar workers (evita IDs duplicados)
     try{ if(typeof _resyncWid === 'function') _resyncWid(); }catch(_){}
     // Tau: recuperar contractRate en datos de historial
