@@ -35,7 +35,7 @@
 </script>
 <script>
 // V20_21: check versión + ackedVersion para romper loop infinito cuando version.txt≠APP_VERSION
-window.APP_VERSION = 'V3_0_3_0';
+window.APP_VERSION = 'V3_0_4_1';
 (function(){
   // V20_77: AUTO-LIMPIEZA de _ackedVersion envenenado.
   // Bug detectado: surqueros tocaban "Actualizar ahora" pero el SW interceptaba el reload con HTML viejo.
@@ -2328,6 +2328,18 @@ body.readOnly [onclick*="openNewDay"]{display:none !important}
 
   <!-- Lista dinámica de años -->
   <div id="archYearList" class="resp-grid resp-grid-arch"></div>
+
+  <!-- V3_0_4_0: Diagnóstico del teléfono + bitácora -->
+  <div class="card" style="margin-top:14px;border:2px solid #1a5a9a;background:#f3f7fd">
+    <div class="ct" style="color:#1a5a9a">📱 DIAGNÓSTICO DEL TELÉFONO</div>
+    <p style="font-size:12px;color:#1a2b4c;margin:4px 0 10px;line-height:1.5">
+      <b>¿La app no guarda o se mueve la información?</b> Toca este botón: revisa si tu teléfono
+      aguanta todo lo que la app necesita y qué ha pasado los últimos días. No cambia nada de tu captura.
+      Al terminar, mándale el resultado a Serafín.
+    </p>
+    <button class="btn" style="background:#1a5a9a;color:#fff;width:100%;font-weight:700;font-size:14px;padding:14px" onclick="diagTelefono()">📱 Revisar mi teléfono</button>
+    <div id="diagTelResult" style="margin-top:10px"></div>
+  </div>
 
   <!-- V20_74: Diagnóstico Recovery — buscar TODA la información oculta en localStorage -->
   <div class="card" style="margin-top:14px;border:2px solid #c0392b;background:#fff5f5">
@@ -27117,6 +27129,225 @@ function checkInFaceID(){
 
 
 })();
+</script>
+<script>
+// ═══════════════════════════════════════════════════════════════════════════
+// V3_0_4_0: DIAGNÓSTICO DEL TELÉFONO + BITÁCORA (Serafín 30-dic-2026).
+// Motivo: en los Motorola "no guarda / se mueve la info" desde hace meses. Ni el código ni el
+// simulador muestran nada exclusivo de Motorola; lo más probable es que Android cierre la app por
+// detrás y al reabrir pase algo. Esto SOLO observa y apunta: no cambia cómo guarda ni cómo calcula.
+// Todo va en try/catch: si algo de aquí falla, la app sigue igual que la V3_0_3_0.
+// ═══════════════════════════════════════════════════════════════════════════
+(function(){
+  var BK = 'eb_bitacora', MAXEV = 400, _lastSaveLog = 0, _lastSaveN = -1, _lastPausaLog = 0;
+  function nWk(){ try { return (typeof workers !== 'undefined' && workers) ? workers.length : -1; } catch(e){ return -1; } }
+  function nGa(){ try { return (typeof grpActs !== 'undefined' && grpActs) ? grpActs.length : -1; } catch(e){ return -1; } }
+  function quien(){ try { return (typeof currentUser !== 'undefined' && currentUser && currentUser.name) ? currentUser.name : ''; } catch(e){ return ''; } }
+  function leer(){ try { var a = JSON.parse(localStorage.getItem(BK) || '[]'); return Array.isArray(a) ? a : []; } catch(e){ return []; } }
+  function apunta(e, x){
+    try {
+      var a = leer();
+      a.push({t: Date.now(), e: e, n: nWk(), g: nGa(), u: quien(), v: window.APP_VERSION || '', x: x || ''});
+      if(a.length > MAXEV) a = a.slice(a.length - MAXEV);
+      localStorage.setItem(BK, JSON.stringify(a));
+    } catch(err){}
+  }
+  window._bitacora = apunta;
+  window._bitacoraLeer = leer;
+
+  // ── Al abrir: ¿la cerró Android por detrás? ¿cómo llegó? ──
+  try {
+    var nav = '';
+    try { var pe = performance.getEntriesByType('navigation'); nav = (pe && pe[0] && pe[0].type) || ''; } catch(e){}
+    var std = false; try { std = !!(window.matchMedia && window.matchMedia('(display-mode: standalone)').matches) || !!navigator.standalone; } catch(e){}
+    apunta('abre', (document.wasDiscarded ? 'ANDROID LA HABIA CERRADO; ' : '') + 'nav=' + nav + '; ' + (std ? 'icono' : 'navegador') + '; ' + location.pathname);
+  } catch(e){}
+
+  // ── Ciclo de vida ──
+  try {
+    document.addEventListener('visibilitychange', function(){ apunta(document.visibilityState === 'hidden' ? 'se oculta' : 'regresa'); });
+    window.addEventListener('pagehide', function(ev){ apunta('cierra', ev && ev.persisted ? 'a cache' : ''); });
+    window.addEventListener('pageshow', function(ev){ if(ev && ev.persisted) apunta('regresa de cache'); });
+    document.addEventListener('freeze', function(){ apunta('Android la congela'); });
+    document.addEventListener('resume', function(){ apunta('Android la descongela'); });
+    window.addEventListener('error', function(ev){ apunta('ERROR JS', String((ev && ev.message) || '').slice(0, 160) + ' L' + ((ev && ev.lineno) || '')); });
+  } catch(e){}
+
+  // ── Otra copia abierta (otra pestaña o el otro ícono) ──
+  try {
+    if(typeof BroadcastChannel === 'function'){
+      var bc = new BroadcastChannel('eberry_diag');
+      window._diagBC = bc;
+      bc.onmessage = function(m){
+        var d = m && m.data; if(!d) return;
+        if(d.q === 'ping') bc.postMessage({q: 'pong', v: window.APP_VERSION || '', p: location.pathname, u: quien(), n: nWk()});
+        if(d.q === 'pong' && window._diagPongs) window._diagPongs.push(d);
+      };
+    }
+  } catch(e){}
+
+  // ── Envolver funciones clave (solo para apuntar; llaman a la original igual) ──
+  function envolver(nombre, antes, despues){
+    try {
+      var f = window[nombre]; if(typeof f !== 'function' || f._v3040) return;
+      var w = function(){
+        try { if(antes) antes.apply(this, arguments); } catch(e){}
+        var r = f.apply(this, arguments);
+        try { if(despues) despues.call(this, r, arguments); } catch(e){}
+        return r;
+      };
+      w._v3040 = true; window[nombre] = w;
+    } catch(e){}
+  }
+  envolver('_persistState', null, function(){
+    // ¿de verdad quedó escrito? (_persistState se come el error de cuota)
+    var ok = false, len = 0;
+    try { var raw = localStorage.getItem(getUserKey()); len = raw ? raw.length : 0; ok = len > 0; } catch(e){}
+    var now = Date.now(), n = nWk();
+    if(!ok){ apunta('GUARDAR FALLO', 'la llave quedo vacia'); return; }
+    if(n !== _lastSaveN || now - _lastSaveLog > 60000){ _lastSaveLog = now; _lastSaveN = n; apunta('guardo', Math.round(len / 1024) + ' KB'); }
+  });
+  envolver('_autoSaveReady', null, function(r){
+    if(r === false){ var now = Date.now(); if(now - _lastPausaLog > 60000){ _lastPausaLog = now; apunta('NO GUARDA (pausa)', 'menos de 4 trabajadores o modo lectura'); } }
+  });
+  var _prevGuardo = null;
+  envolver('loginSuccess', function(u){
+    // el ultimo guardado de este usuario ANTES de entrar (si despues cerro sesion, no cuenta)
+    _prevGuardo = null;
+    try {
+      var a = leer(), nm = (u && u.name) || '';
+      for(var i = a.length - 1; i >= 0; i--){
+        if(a[i].u !== nm) continue;
+        if(a[i].e === 'sale' || a[i].e === 'nuevo dia') break;
+        if(a[i].e === 'guardo'){ _prevGuardo = a[i]; break; }
+      }
+    } catch(e){}
+    apunta('entra', (u && u.isAdmin) ? 'admin' : 'surquero');
+  }, function(){
+    try {
+      var n = nWk();
+      apunta('cargo', n + ' trabajadores, ' + nGa() + ' grupales');
+      if(_prevGuardo && n < _prevGuardo.n) apunta('PERDIDA?', 'se habian guardado ' + _prevGuardo.n + ' trabajadores (' + hora(_prevGuardo.t) + ') y regresaron ' + n);
+    } catch(e){}
+  });
+  envolver('closeWelcome', function(){ try { if(_welcomeBlocked) apunta('SIN CONTRATO', 'la bienvenida cierra sesion'); } catch(e){} });
+  envolver('logoutUser', function(){ apunta('sale', 'cerrar sesion (borra el dia activo)'); });
+  envolver('startNewDay', function(){ apunta('nuevo dia'); });
+  envolver('startQR', function(){ apunta('abre camara'); });
+  envolver('loadDay', function(k){ apunta('abre dia del historial', String(k || '').replace(/^.*_hist_/, '')); });
+  try {
+    document.addEventListener('click', function(ev){
+      var b = ev.target && ev.target.closest ? ev.target.closest('#ver-refresh-btn') : null;
+      if(b) apunta('ACTUALIZA VERSION', 'toco Actualizar ahora');
+    }, true);
+  } catch(e){}
+
+  // ── El diagnóstico (botón en ⑨ Archivos) ──
+  function kb(n){ return n >= 1048576 ? (n / 1048576).toFixed(1) + ' MB' : Math.round(n / 1024) + ' KB'; }
+  function hora(t){ var d = new Date(t), p = function(x){ return (x < 10 ? '0' : '') + x; }; return (d.getMonth() + 1) + '/' + d.getDate() + ' ' + p(d.getHours()) + ':' + p(d.getMinutes()) + ':' + p(d.getSeconds()); }
+  function canvasMax(){
+    var L = [[8000, 8000], [6000, 6000], [4096, 4096]];
+    for(var i = 0; i < L.length; i++){
+      try {
+        var c = document.createElement('canvas'); c.width = L[i][0]; c.height = L[i][1];
+        var x = c.getContext('2d'); x.fillStyle = '#123456'; x.fillRect(L[i][0] - 2, L[i][1] - 2, 2, 2);
+        var px = x.getImageData(L[i][0] - 1, L[i][1] - 1, 1, 1).data; c.width = 0; c.height = 0;
+        if(px[0] === 0x12 && px[2] === 0x56) return L[i][0] + 'x' + L[i][1];
+      } catch(e){}
+    }
+    return 'menos de 4096';
+  }
+  window.diagTelefono = function(){
+    var out = gEl ? gEl('diagTelResult') : document.getElementById('diagTelResult');
+    if(out) out.innerHTML = '<div style="padding:10px;color:#1a5a9a;font-weight:700">⏳ Revisando el teléfono…</div>';
+    apunta('corre diagnostico');
+    var R = [], ok = '✅', av = '⚠️', mal = '❌';
+    function fila(ic, a, b){ R.push(ic + ' ' + a + ': ' + b); }
+    var tareas = [];
+    // Teléfono
+    // V3_0_4_1: en iPhone el navegador es Safari o Chrome de iPhone (CriOS), no "Chrome ?"
+    var ua = navigator.userAgent || '', chrome = (ua.match(/Chrome\/(\d+)/) || [])[1] || '';
+    var nav = /CriOS\/(\d+)/.test(ua) ? 'Chrome de iPhone ' + ua.match(/CriOS\/(\d+)/)[1]
+            : /FxiOS\/(\d+)/.test(ua) ? 'Firefox de iPhone ' + ua.match(/FxiOS\/(\d+)/)[1]
+            : /EdgiOS\/(\d+)/.test(ua) ? 'Edge de iPhone ' + ua.match(/EdgiOS\/(\d+)/)[1]
+            : chrome ? 'Chrome ' + chrome
+            : /Version\/([\d.]+).*Safari/.test(ua) ? 'Safari ' + ua.match(/Version\/([\d.]+)/)[1] : 'navegador desconocido';
+    var ios = (ua.match(/OS (\d+)_(\d+)/) || []), iosV = /iPhone|iPad|iPod/.test(ua) ? (ios[1] ? ' ' + ios[1] + '.' + ios[2] : '') : '';
+    var and = (ua.match(/Android ([\d.]+)/) || [])[1];
+    fila('📱', 'Teléfono', (and ? 'Android ' + and : (/iPhone|iPad|iPod/.test(ua) ? 'iPhone/iPad (iOS' + iosV + ')' : 'otro')) + ' · ' + nav + (navigator.deviceMemory ? ' · RAM ' + navigator.deviceMemory + ' GB' : ''));
+    if(navigator.userAgentData && navigator.userAgentData.getHighEntropyValues){
+      tareas.push(navigator.userAgentData.getHighEntropyValues(['model', 'platformVersion']).then(function(h){
+        R.splice(1, 0, '📱 Modelo: ' + ((h && h.model) || '?') + ((h && h.platformVersion && and) ? ' (Android ' + h.platformVersion + ')' : ''));
+      })['catch'](function(){}));
+    }
+    var std = false; try { std = window.matchMedia('(display-mode: standalone)').matches || !!navigator.standalone; } catch(e){}
+    fila(std ? ok : av, 'Cómo se abrió', std ? 'desde el ícono (app instalada)' : 'en el navegador, NO desde el ícono');
+    fila('ℹ️', 'App', (window.APP_VERSION || '?') + ' · ' + location.pathname + ' · usuario ' + (quien() || '(sin entrar)'));
+    // Guardado
+    var gw = false; try { var big = new Array(51201).join('x'); localStorage.setItem('eb_diag_test', big); gw = localStorage.getItem('eb_diag_test') === big; localStorage.removeItem('eb_diag_test'); } catch(e){ gw = false; }
+    fila(gw ? ok : mal, 'Guardar en la memoria', gw ? 'funciona (prueba de 50 KB)' : 'NO deja guardar: la app pierde todo');
+    var tot = 0, nh = 0; try { for(var i = 0; i < localStorage.length; i++){ var k = localStorage.key(i), val = localStorage.getItem(k) || ''; tot += (k.length + val.length) * 2; if(k.indexOf('_hist_') >= 0) nh++; } } catch(e){}
+    fila(tot > 4 * 1048576 ? mal : (tot > 3 * 1048576 ? av : ok), 'Memoria usada por la app', kb(tot) + ' de ~5 MB · ' + nh + ' días en historial');
+    try { var asr = (typeof _autoSaveConditionMet === 'function') ? (window._autoSaveActive || _autoSaveConditionMet()) : null; if(asr !== null) fila(asr ? ok : av, 'Auto-guardado ahora', asr ? 'activo' : 'EN PAUSA (menos de 4 trabajadores): no guarda solo'); } catch(e){}
+    if(navigator.storage && navigator.storage.persisted){
+      tareas.push(navigator.storage.persisted().then(function(p){ fila(p ? ok : av, 'Memoria protegida', p ? 'sí' : 'no: Android puede borrar los datos si falta espacio'); })['catch'](function(){}));
+    }
+    if(navigator.storage && navigator.storage.estimate){
+      tareas.push(navigator.storage.estimate().then(function(s){ if(s && s.quota) fila(ok, 'Espacio del navegador', kb(s.usage || 0) + ' usados de ' + kb(s.quota)); })['catch'](function(){}));
+    }
+    // Ciclo de vida (lo que importa para el Motorola)
+    var a = leer(), semana = Date.now() - 7 * 86400000, cerr = 0, perd = 0, fallos = 0, aperturas = 0;
+    for(var j = 0; j < a.length; j++){ if(a[j].t < semana) continue; if(a[j].e === 'abre'){ aperturas++; if(/CERRADO/.test(a[j].x)) cerr++; } if(a[j].e === 'PERDIDA?') perd++; if(a[j].e === 'GUARDAR FALLO') fallos++; }
+    // V3_0_4_1: solo Chrome de Android avisa (document.wasDiscarded). iPhone no: decirlo, no inventar "no venia cerrada".
+    if(typeof document.wasDiscarded === 'undefined'){
+      fila('ℹ️', 'Si el teléfono cerró la app por detrás', 'este teléfono NO avisa (iPhone y algunos navegadores)');
+      fila('ℹ️', 'Últimos 7 días', aperturas + ' aperturas (sin saber cuántas fueron por cierre del teléfono)');
+    } else {
+      fila(document.wasDiscarded ? av : ok, 'Esta vez', document.wasDiscarded ? 'Android HABÍA CERRADO la app por detrás' : 'la app no venía cerrada por Android');
+      fila(cerr ? av : ok, 'Últimos 7 días', aperturas + ' aperturas, ' + cerr + ' veces la cerró Android por detrás');
+    }
+    fila(perd ? mal : ok, 'Pérdidas detectadas', perd ? perd + ' veces regresaron MENOS trabajadores de los guardados' : 'ninguna');
+    fila(fallos ? mal : ok, 'Guardados fallidos', fallos ? fallos + ' veces' : 'ninguno');
+    fila(('onfreeze' in document) ? ok : 'ℹ️', 'Aviso de congelado', ('onfreeze' in document) ? 'el navegador avisa cuando congela la app' : 'el navegador no avisa');
+    // Cámara, compartir, descargar, imagen
+    var cam = !!(navigator.mediaDevices && navigator.mediaDevices.getUserMedia);
+    fila(cam ? ok : mal, 'Cámara (QR)', cam ? 'disponible' : 'el navegador no deja usar la cámara');
+    if(cam && navigator.mediaDevices.enumerateDevices){
+      tareas.push(navigator.mediaDevices.enumerateDevices().then(function(ds){ var n = 0; for(var q = 0; q < ds.length; q++) if(ds[q].kind === 'videoinput') n++; fila(n ? ok : av, 'Cámaras encontradas', String(n)); })['catch'](function(){}));
+    }
+    var shr = false; try { shr = !!(navigator.canShare && typeof File === 'function' && navigator.canShare({files: [new File(['x'], 'p.png', {type: 'image/png'})]})); } catch(e){}
+    fila(shr ? ok : av, 'Compartir imágenes', shr ? 'sí (WhatsApp directo)' : 'no: hay que descargar y mandar a mano');
+    fila(('download' in document.createElement('a')) ? ok : av, 'Descargar archivos', ('download' in document.createElement('a')) ? 'sí' : 'no');
+    fila(ok, 'Imagen más grande que dibuja', canvasMax() + ' px');
+    fila(('serviceWorker' in navigator && navigator.serviceWorker.controller) ? ok : 'ℹ️', 'Funciona sin internet', ('serviceWorker' in navigator && navigator.serviceWorker.controller) ? 'sí' : 'todavía no');
+    // Otra copia abierta
+    window._diagPongs = [];
+    try { if(window._diagBC) window._diagBC.postMessage({q: 'ping'}); } catch(e){}
+    if(navigator.getBattery){ tareas.push(navigator.getBattery().then(function(b){ fila('🔋', 'Batería', Math.round(b.level * 100) + '%' + (b.charging ? ' cargando' : '')); })['catch'](function(){})); }
+    tareas.push(new Promise(function(res){ setTimeout(res, 900); }));
+    // cada prueba con tope de 2 s: si una no contesta (pasa en algunos telefonos), el reporte sale igual
+    Promise.all(tareas.map(function(t){ return Promise.race([t, new Promise(function(r){ setTimeout(r, 2000); })]); })).then(function(){
+      var pg = window._diagPongs || [];
+      fila(pg.length ? mal : ok, 'Otra copia de la app abierta', pg.length ? pg.length + ' (' + pg.map(function(p){ return p.v + ' ' + p.p; }).join(', ') + '): se pueden pisar los datos' : 'ninguna');
+      var ev = a.slice(-80).reverse().map(function(z){ return hora(z.t) + ' ' + z.e + (z.n >= 0 ? ' [' + z.n + ' trab' + (z.g > 0 ? ', ' + z.g + ' grp' : '') + ']' : '') + (z.x ? ' — ' + z.x : ''); });
+      var txt = '📱 DIAGNÓSTICO eBerry — ' + hora(Date.now()) + '\n' + R.join('\n') + '\n\n📒 BITÁCORA (lo más reciente arriba)\n' + ev.join('\n');
+      window._diagTxt = txt;
+      apunta('diagnostico listo', cerr + ' cierres, ' + perd + ' perdidas');
+      if(out){
+        out.innerHTML = '<pre style="white-space:pre-wrap;font-size:12px;line-height:1.45;background:#f6f7fb;border:1px solid #ccd;border-radius:8px;padding:10px;max-height:60vh;overflow:auto"></pre>'
+          + '<button class="btn" onclick="diagCompartir()" style="background:#25a244;color:#fff;width:100%;font-weight:700;font-size:14px;padding:14px;margin-top:8px">📤 Mandar el resultado a Serafín</button>';
+        out.querySelector('pre').textContent = txt;
+      }
+    });
+  };
+  window.diagCompartir = function(){
+    var txt = window._diagTxt || ''; if(!txt) return;
+    try { if(navigator.share){ navigator.share({title: 'Diagnóstico eBerry', text: txt})['catch'](function(){}); return; } } catch(e){}
+    try { if(navigator.clipboard && navigator.clipboard.writeText){ navigator.clipboard.writeText(txt).then(function(){ toast('📋 Copiado. Pégalo en WhatsApp a Serafín'); }); return; } } catch(e){}
+    try { var ta = document.createElement('textarea'); ta.value = txt; ta.setAttribute('readonly', ''); document.body.appendChild(ta); ta.select(); document.execCommand('copy'); document.body.removeChild(ta); toast('📋 Copiado. Pégalo en WhatsApp a Serafín'); } catch(e){}
+  };
+})();
+
 </script>
 </body>
 </html>
