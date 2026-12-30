@@ -35,7 +35,7 @@
 </script>
 <script>
 // V20_21: check versión + ackedVersion para romper loop infinito cuando version.txt≠APP_VERSION
-window.APP_VERSION = 'V3_0_2_9';
+window.APP_VERSION = 'V3_0_3_0';
 (function(){
   // V20_77: AUTO-LIMPIEZA de _ackedVersion envenenado.
   // Bug detectado: surqueros tocaban "Actualizar ahora" pero el SW interceptaba el reload con HTML viejo.
@@ -14172,6 +14172,146 @@ function genPDF(){
   buildPDFWindow(vals, workers, estP, hilP, cajasP, ausencias, grpActs);
 }
 
+// V3_0_3_0: imagen de nomina partida por tipo (Serafin 29-dic, preview Bedners opcion B).
+// Regla: 11 columnas o menos -> una sola imagen como siempre. 12 o mas -> hoja HORAS y hoja
+// PIEZAS; si una de ellas todavia tiene 12 o mas, se parte en 2 (o mas) sin cortar actividades.
+// Cada hoja lleva solo a los trabajadores con algo en ella, con su numero del PDF. Hasta 50
+// trabajadores por imagen (antes 40). El PDF NO cambia: esto solo corre al hacer la imagen.
+var _V3030_MAXCOL = 11, _V3030_PER = 50;
+function _v3030CellCols(table){
+  // mapa de la tabla: columna real donde empieza cada celda y cuantas abarca (respeta rowspan)
+  var out = [], occ = {}, rows = table.rows;
+  for(var r = 0; r < rows.length; r++){
+    var c = 0, cells = rows[r].cells;
+    for(var j = 0; j < cells.length; j++){
+      while(occ[r] && occ[r][c]) c++;
+      var cell = cells[j], sp = cell.colSpan || 1, rs = cell.rowSpan || 1;
+      out.push({cell: cell, r: r, c: c, s: sp});
+      for(var rr = r + 1; rr < r + rs; rr++){ occ[rr] = occ[rr] || {}; for(var x = c; x < c + sp; x++) occ[rr][x] = true; }
+      c += sp;
+    }
+  }
+  return out;
+}
+function _v3030KeepCols(table, keep){
+  // deja #, Emp #, Nombre (columnas 0-2) y las columnas de 'keep'; achica los colspan que se parten
+  var L = _v3030CellCols(table), i, k, x;
+  for(i = 0; i < L.length; i++){
+    for(k = 0, x = L[i].c; x < L[i].c + L[i].s; x++) if(x < 3 || keep[x]) k++;
+    L[i].k = k;
+  }
+  for(i = 0; i < L.length; i++){
+    if(!L[i].k){ if(L[i].cell.parentNode) L[i].cell.parentNode.removeChild(L[i].cell); }
+    else if(L[i].k < L[i].s) L[i].cell.colSpan = L[i].k;
+  }
+}
+function _v3030Table(root){
+  var th = root.querySelector('th.c28n'), t = th;
+  while(t && String(t.tagName).toUpperCase() !== 'TABLE') t = t.parentNode;
+  return t || root.querySelector('table');
+}
+function _v3030Plan(table){
+  // devuelve null si cabe en una sola imagen; si no, las hojas [{keep, rows, h, t}]
+  var hr = table.tHead && table.tHead.rows[0]; if(!hr) return null;
+  var G = [], c = 0, i, j;
+  for(i = 0; i < hr.cells.length; i++){
+    var cell = hr.cells[i], sp = cell.colSpan || 1;
+    if(c >= 3) G.push({c: c, n: sp, h: cell.getAttribute('data-t') === 'h'});
+    c += sp;
+  }
+  var S = 0; for(i = 0; i < G.length; i++) S += G[i].n;
+  if(S <= _V3030_MAXCOL) return null;
+  function trozos(L){
+    var s = 0; for(var a = 0; a < L.length; a++) s += L[a].n;
+    if(!s) return [];
+    var kk = Math.ceil(s / _V3030_MAXCOL), meta = Math.ceil(s / kk), out = [], cur = [], sum = 0;
+    for(a = 0; a < L.length; a++){
+      if(cur.length && (sum + L[a].n > _V3030_MAXCOL || (sum + L[a].n > meta && out.length < kk - 1))){ out.push(cur); cur = []; sum = 0; }
+      cur.push(L[a]); sum += L[a].n;
+    }
+    if(cur.length) out.push(cur);
+    return out;
+  }
+  var tH = trozos(G.filter(function(g){ return g.h; })), tP = trozos(G.filter(function(g){ return !g.h; }));
+  var hojas = [];
+  function agrega(T, h){
+    for(var a = 0; a < T.length; a++){
+      var keep = {}, nk = 0;
+      for(var b = 0; b < T[a].length; b++) for(var x = T[a][b].c; x < T[a][b].c + T[a][b].n; x++){ keep[x] = true; nk++; }
+      hojas.push({keep: keep, nk: nk, h: h, t: (h ? 'HORAS' : 'PIEZAS') + (T.length > 1 ? ' (' + (a + 1) + ' de ' + T.length + ')' : ''), rows: []});
+    }
+  }
+  agrega(tH, true); agrega(tP, false);
+  // que trabajadores tienen algo en cada hoja
+  var M = _v3030CellCols(table), wi = -1, lastTr = null;
+  var tb = table.tBodies[0];
+  for(i = 0; i < M.length; i++){
+    var tr = M[i].cell.parentNode;
+    if(!tr || tr.parentNode !== tb || !/(^|\s)wrow(\s|$)/.test(tr.className || '')) continue;
+    if(tr !== lastTr){ wi++; lastTr = tr; }
+    if(!String(M[i].cell.textContent || '').replace(/\s+/g, '')) continue;
+    for(j = 0; j < hojas.length; j++){
+      var hj = hojas[j], tiene = false;
+      for(var x = M[i].c; x < M[i].c + M[i].s; x++) if(hj.keep[x]){ tiene = true; break; }
+      if(tiene && hj.rows[hj.rows.length - 1] !== wi) hj.rows.push(wi);
+    }
+  }
+  return hojas;
+}
+function _v3030PartClone(doc, eid, pp){
+  var e = doc.getElementById(eid); if(!e) return;
+  e.style.width = pp.w + 'px'; e.style.minWidth = 'min-content';
+  var st = doc.createElement('style'); st.textContent = 'th[rowspan]{vertical-align:middle!important}'; (doc.head || doc.body).appendChild(st);
+  var tbl = _v3030Table(e), rs = e.querySelectorAll('tbody tr'), wi = 0, keepW = null, r;
+  if(pp.rows){ keepW = {}; for(r = 0; r < pp.rows.length; r++) keepW[pp.rows[r]] = true; }
+  for(r = 0; r < rs.length; r++){
+    var tr = rs[r], cn = ' ' + (tr.className || '') + ' ', fuera;
+    if(cn.indexOf(' wrow ') >= 0){ fuera = keepW ? !keepW[wi] : (wi < pp.k * pp.per || wi >= (pp.k + 1) * pp.per); wi++; }
+    else if(cn.indexOf(' erow ') >= 0) fuera = pp.rows ? !pp.last : (pp.k < pp.n - 1);
+    else fuera = pp.rows ? !pp.meta : (pp.k > 0);
+    if(fuera) tr.parentNode.removeChild(tr);
+  }
+  if(pp.cols && tbl){ var kp = {}; for(r = 0; r < pp.cols.length; r++) kp[pp.cols[r]] = true; _v3030KeepCols(tbl, kp); }
+  var lbl = pp.t || (pp.n > 1 ? 'PARTE ' + (pp.k + 1) + ' DE ' + pp.n + '  -  trabajadores ' + (pp.k * pp.per + 1) + ' a ' + Math.min((pp.k + 1) * pp.per, pp.tot) + ' de ' + pp.tot : '');
+  if(lbl){
+    var h = e.querySelector('.hdr');
+    if(h && h.lastChild){
+      var d = doc.createElement('div');
+      d.style.cssText = 'font-size:26px;font-weight:900;align-self:center;text-align:center;color:' + (pp.t ? (pp.hh ? '#1a5a9a' : '#b35900') : '#c00000');
+      d.textContent = lbl; h.insertBefore(d, h.lastChild);
+    }
+  }
+}
+function _v3030ImgList(tableHtml, N, base){
+  // lista de imagenes [{fn, pp}] para los botones de la hoja
+  var hojas = null;
+  try{
+    var tp = document.createElement('template'); tp.innerHTML = tableHtml;
+    var tbl = tp.content ? tp.content.querySelector('table') : null;
+    if(tbl) hojas = _v3030Plan(tbl);
+  }catch(e){ console.warn('[V3_0_3_0] no se pudo partir por tipo:', e); hojas = null; }
+  function ancho(nc){ return Math.max(700, Math.min(9000, 44 + 92 + 300 + 165 * Math.max(1, nc) + 40)); }
+  function limpio(t){ return t.replace(/[^a-zA-Z0-9 _-]/g, ''); }
+  var L = [], k, a, b;
+  if(!hojas){
+    return null;
+  }
+  for(k = 0; k < hojas.length; k++){
+    var H = hojas[k], c = H.rows.length, np = Math.max(1, Math.ceil(c / _V3030_PER)), per = Math.max(1, Math.ceil(c / np));
+    var cols = []; for(var x in H.keep) cols.push(parseInt(x, 10));
+    for(a = 0; a < np; a++){
+      var sl = H.rows.slice(a * per, (a + 1) * per);
+      L.push({hoja: k, parte: a, np: np, H: H, rows: sl, cols: cols});
+    }
+  }
+  var out = [];
+  for(b = 0; b < L.length; b++){
+    var q = L[b], tt = 'HOJA ' + (q.hoja + 1) + ' DE ' + hojas.length + ' \u00B7 ' + q.H.t + (q.np > 1 ? ' \u00B7 parte ' + (q.parte + 1) + ' de ' + q.np : '');
+    var fn = limpio(base + ' hoja ' + (q.hoja + 1) + ' de ' + hojas.length + ' ' + q.H.t.toLowerCase() + (q.np > 1 ? ' parte ' + (q.parte + 1) + ' de ' + q.np : ''));
+    out.push({fn: fn, pp: {k: b, n: L.length, per: Math.max(1, q.rows.length), tot: N, w: ancho(q.H.nk), rows: q.rows, cols: q.cols, meta: q.parte === 0, last: q.parte === q.np - 1, t: tt, hh: q.H.h}});
+  }
+  return out;
+}
 function buildPDFWindow(vals, wks, ep, hp, cp, ausArr, grpActsArr){
   var ausencias_ = ausArr || [];
   var grpActs_   = grpActsArr || [];
@@ -14870,10 +15010,10 @@ function _colMatchesWAct(col, wa){
     var _N=(col.shifts&&col.shifts.length)||1;
     var _fincaTag=''; // V3_0_2_8: la labor ya va en la fila "Labor"; en el encabezado salia ilegible
     if(_N===1){
-      th1+='<th rowspan="2" style="text-align:center;min-width:80px">'+col.label+'<br><span style="font-weight:400;font-size:9px">'+unitLbl+'</span>'+_fincaTag+'</th>';
+      th1+='<th rowspan="2" data-t="'+(unitLbl==='Hours'?'h':'p')+'" style="text-align:center;min-width:80px">'+col.label+'<br><span style="font-weight:400;font-size:9px">'+unitLbl+'</span>'+_fincaTag+'</th>';
     } else {
       _hasSub=true;
-      th1+='<th colspan="'+_N+'" style="text-align:center;min-width:'+(80*_N)+'px">'+col.label+'<br><span style="font-weight:400;font-size:9px">'+unitLbl+'</span>'+_fincaTag+'</th>';
+      th1+='<th colspan="'+_N+'" data-t="'+(unitLbl==='Hours'?'h':'p')+'" style="text-align:center;min-width:'+(80*_N)+'px">'+col.label+'<br><span style="font-weight:400;font-size:9px">'+unitLbl+'</span>'+_fincaTag+'</th>';
       for(var sh1_=0;sh1_<_N;sh1_++){
         var _sh=col.shifts[sh1_];
         // V1_0_0_79 (Opcion B): si el bloque de turnos pegados se extiende, el encabezado
@@ -14893,10 +15033,10 @@ function _colMatchesWAct(col, wa){
     // Los acres se muestran ÚNICAMENTE en la fila TOTAL (línea ~10602) para paridad con columnas individuales VarDoor.
     // Antes: Pennrose duplicaba acres en header + TOTAL; Dewitt no. Ahora ambos casos solo en TOTAL.
     if(_NG===1){
-      th1+='<th rowspan="2" style="text-align:center;min-width:80px">'+_gp.label+'<br><span style="font-weight:400;font-size:9px">'+_gp.unitLabel+'</span>'+_gpFincaTag+'</th>';
+      th1+='<th rowspan="2" data-t="'+(/^Hours/.test(_gp.unitLabel||'')?'h':'p')+'" style="text-align:center;min-width:80px">'+_gp.label+'<br><span style="font-weight:400;font-size:9px">'+_gp.unitLabel+'</span>'+_gpFincaTag+'</th>';
     } else {
       _hasSub=true;
-      th1+='<th colspan="'+_NG+'" style="text-align:center;min-width:'+(80*_NG)+'px">'+_gp.label+'<br><span style="font-weight:400;font-size:9px">'+_gp.unitLabel+'</span>'+_gpFincaTag+'</th>';
+      th1+='<th colspan="'+_NG+'" data-t="'+(/^Hours/.test(_gp.unitLabel||'')?'h':'p')+'" style="text-align:center;min-width:'+(80*_NG)+'px">'+_gp.label+'<br><span style="font-weight:400;font-size:9px">'+_gp.unitLabel+'</span>'+_gpFincaTag+'</th>';
       for(var gs1_=0;gs1_<_NG;gs1_++){
         var _gsub=_gp.subs[gs1_];
         // V1_0_0_79 (Opcion B): encabezado extendido al bloque completo (ver _v79Blocks)
@@ -14906,9 +15046,9 @@ function _colMatchesWAct(col, wa){
       }
     }
   }
-  if(cp&&cp.length&&cajasT) th1+='<th rowspan="2" style="text-align:center;min-width:80px">Empaque Cajas<br><span style="font-weight:400;font-size:9px">Cajas c/u</span></th>';
-  if(ep&&ep.length&&estA&&estAn) th1+='<th rowspan="2" style="text-align:center;min-width:80px">Q. Estaca<br><span style="font-weight:400;font-size:9px">Puertas c/u</span></th>';
-  if(hp&&hp.length&&hilA&&hilAn) th1+='<th rowspan="2" style="text-align:center;min-width:80px">Q. Hilo<br><span style="font-weight:400;font-size:9px">Puertas c/u</span></th>';
+  if(cp&&cp.length&&cajasT) th1+='<th rowspan="2" data-t="p" style="text-align:center;min-width:80px">Empaque Cajas<br><span style="font-weight:400;font-size:9px">Cajas c/u</span></th>';
+  if(ep&&ep.length&&estA&&estAn) th1+='<th rowspan="2" data-t="p" style="text-align:center;min-width:80px">Q. Estaca<br><span style="font-weight:400;font-size:9px">Puertas c/u</span></th>';
+  if(hp&&hp.length&&hilA&&hilAn) th1+='<th rowspan="2" data-t="p" style="text-align:center;min-width:80px">Q. Hilo<br><span style="font-weight:400;font-size:9px">Puertas c/u</span></th>';
 
   // ── Totales por columna — usar colKey para columnas individuales ──
   // V20_152: matching usa _colMatchesWAct para incluir payType (Hours vs Pieces homónimas).
@@ -15926,10 +16066,18 @@ function _colMatchesWAct(col, wa){
     // comprime a ~1600 px, dejaba la letra en 2-3 pixeles (Bedners 13-dic).
     +(function(){
       // V3_0_2_3: hasta 40 trabajadores por imagen (antes 20) y letra mas grande -> mas ancho.
-      var _N=sortedWks.length||1, _n=Math.max(1,Math.ceil(_N/40)), _per=Math.ceil(_N/_n);
+      var _N=sortedWks.length||1, _n=Math.max(1,Math.ceil(_N/_V3030_PER)), _per=Math.ceil(_N/_n); // V3_0_3_0: 50 por imagen (antes 40)
       var _w=Math.max(700,Math.min(9000,44+92+300+165*Math.max(1,totalCols-3)+40)); // V3_0_2_8
       var _base=('Nomina '+(vals.rancho||'')+(_fnSurq?' '+_fnSurq:'')+' '+(vals.fecha||'')+' '+_fnTs);
       var _h='', _L=[];
+      // V3_0_3_0: 12 columnas o mas -> hojas HORAS / PIEZAS (ver _v3030Plan). Un solo boton para todas.
+      var _T=_v3030ImgList('<table><thead><tr>'+th1+'</tr>'+(_hasSub?('<tr>'+th2+'</tr>'):'')+'</thead><tbody>'+metaRows+rows+'</tbody></table>', _N, _base);
+      if(_T && _T.length){
+        for(var _t=0;_t<_T.length;_t++) _L.push(JSON.stringify(_T[_t]).replace(/"/g,"'"));
+        if(_T.length===1) return '<button id="btnImg_imgPage1_p0" onclick="_saveImg(\'imgPage1\',\''+_T[0].fn+'\','+JSON.stringify(_T[0].pp).replace(/"/g,"'")+')" style="background:#1a5a9a;color:#fff;border:none;padding:12px 24px;border-radius:8px;font-size:14px;font-weight:700;cursor:pointer;margin:4px;min-height:44px">📷 Imagen Nómina</button>';
+        var _nh=0; for(_t=0;_t<_T.length;_t++) if(_T[_t].pp.meta) _nh++;
+        return '<button id="btnImg_imgPage1_all" data-n="'+_T.length+'" onclick="_saveAllImg(\'imgPage1\',['+_L.join(',')+'])" style="background:#1a5a9a;color:#fff;border:none;padding:12px 24px;border-radius:8px;font-size:14px;font-weight:700;cursor:pointer;margin:4px;min-height:44px">📷 Imágenes Nómina <span style="font-weight:400;font-size:12px">('+_T.length+' imágenes: horas y piezas por separado)</span></button>';
+      }
       for(var _k=0;_k<_n;_k++){
         var _a=_k*_per+1, _b=Math.min((_k+1)*_per,_N);
         var _fn=(_base+(_n>1?' parte '+(_k+1)+' de '+_n:'')).replace(/[^a-zA-Z0-9 _-]/g,'');
@@ -15964,7 +16112,7 @@ function _colMatchesWAct(col, wa){
     // El cuadro de Compartir NO se puede abrir solo: el navegador exige que share()
     // salga del toque del dedo y generar la imagen tarda segundos. Queda como boton
     // VERDE opcional. En iPhone sigue igual: ahi son dos toques por obligacion.
-    +'<scr'+'ipt>var _imgR={},_imgNoteT=null;function _imgPartClone(doc,eid,pp){var e=doc.getElementById(eid);if(!e)return;e.style.width=pp.w+"px";e.style.minWidth="min-content";var st=doc.createElement("style");st.textContent="th[rowspan]{vertical-align:middle!important}";(doc.head||doc.body).appendChild(st);var rs=e.querySelectorAll("tbody tr"),wi=0;for(var r=0;r<rs.length;r++){var tr=rs[r],cn=" "+(tr.className||"")+" ";if(cn.indexOf(" wrow ")>=0){if(wi<pp.k*pp.per||wi>=(pp.k+1)*pp.per)tr.parentNode.removeChild(tr);wi++;}else if(cn.indexOf(" erow ")>=0){if(pp.k<pp.n-1)tr.parentNode.removeChild(tr);}else if(pp.k>0){tr.parentNode.removeChild(tr);}}if(pp.n>1){var h=e.querySelector(".hdr");if(h&&h.lastChild){var d=doc.createElement("div");d.style.cssText="font-size:24px;font-weight:900;color:#c00000;align-self:center;text-align:center";d.textContent="PARTE "+(pp.k+1)+" DE "+pp.n+"  -  trabajadores "+(pp.k*pp.per+1)+" a "+Math.min((pp.k+1)*pp.per,pp.tot)+" de "+pp.tot;h.insertBefore(d,h.lastChild);}}}function _imgAllLbl(stage){var id="imgPage1_all",b=_imgBtn(id);if(!b)return;var n=b.getAttribute("data-n")||"";if(!b.getAttribute("data-lbl")){b.setAttribute("data-lbl",b.innerHTML);b.setAttribute("data-bg",b.style.background||"#1a5a9a");}if(stage==="ready"){b.innerHTML=(_imgIsIOS()?"💾 Guardar / Compartir las ":"⬇️ Descargar las ")+n+" imágenes";b.style.background="#e07b00";_imgViewBtn(id,_imgIsIOS());}else if(stage==="share"){b.innerHTML="📤 Compartir las "+n+" imágenes";b.style.background="#1a7a4a";_imgViewBtn(id,false);}else if(stage==="busy"){b.innerHTML="⏳ Generando las "+n+" imágenes…";b.style.background="#777";}else{b.innerHTML=b.getAttribute("data-lbl");b.style.background=b.getAttribute("data-bg");_imgViewBtn(id,false);}}function _imgFiles(r){var fs=[];for(var i=0;i<r.parts.length;i++){var p=r.parts[i];if(!p.blob||typeof File!=="function")return null;try{fs.push(new File([p.blob],p.fn+".png",{type:"image/png"}));}catch(e){return null;}}return fs;}function _imgCanShareAll(fs){try{return !!(fs&&fs.length&&navigator.share&&(!navigator.canShare||navigator.canShare({files:fs})));}catch(e){return false;}}function _imgDownloadAll(r){for(var i=0;i<r.parts.length;i++){(function(p,d){setTimeout(function(){_imgR._dl=p;try{_imgDownload("_dl");}catch(e){}_imgR._dl=null;},d);})(r.parts[i],i*800);}}function _imgViewerAll(id){var r=_imgR[id];if(!r||!r.parts)return;_imgNote("");var urls=[],n=r.parts.length;var ov=document.createElement("div");ov.id="_imgOv";ov.className="nopr";ov.style.cssText="position:fixed;left:0;top:0;right:0;bottom:0;background:#000;z-index:999999;overflow:auto;-webkit-overflow-scrolling:touch;text-align:center";var bar=document.createElement("div");bar.style.cssText="position:sticky;top:0;z-index:2;background:#e07b00;color:#fff;padding:13px 10px;font:700 15px/1.4 Arial,sans-serif";bar.innerHTML="👇 MANTÉN PRESIONADA cada imagen y elige “Guardar en Fotos”"+(_imgIsCriOS()?" o “Guardar imagen”":"")+"<div style=\\"font-weight:400;font-size:12px;margin-top:5px\\">Son "+n+" imágenes: baja y guarda las "+n+".</div>";ov.appendChild(bar);for(var i=0;i<n;i++){var p=r.parts[i],src=null;try{if(p.blob&&window.URL&&URL.createObjectURL){src=URL.createObjectURL(p.blob);urls.push(src);}}catch(e){src=null;}if(!src)src=p.du;var lb=document.createElement("div");lb.style.cssText="color:#fff;font:700 16px Arial,sans-serif;padding:16px 8px 6px";lb.textContent="Imagen "+(i+1)+" de "+n;var im=document.createElement("img");im.src=src;im.alt=p.fn;im.style.cssText="display:block;width:100%;height:auto;margin:0 auto;background:#fff;-webkit-touch-callout:default;-webkit-user-select:auto;user-select:auto";ov.appendChild(lb);ov.appendChild(im);}var cl=document.createElement("button");cl.textContent="Cerrar";cl.style.cssText="margin:14px auto 34px;display:block;background:#fff;color:#333;border:none;padding:14px 28px;border-radius:8px;font-size:15px;font-weight:700;min-height:44px;cursor:pointer";cl.onclick=function(){for(var j=0;j<urls.length;j++){try{URL.revokeObjectURL(urls[j]);}catch(e){}}try{ov.parentNode.removeChild(ov);}catch(e2){}};ov.appendChild(cl);document.body.appendChild(ov);}function _imgDeliverAll(id){var r=_imgR[id];if(!r||!r.parts)return;var n=r.parts.length,fs=_imgFiles(r);if(_imgCanShareAll(fs)){try{navigator.share({files:fs}).then(function(){_imgNote("✅ Listo, ya compartiste las "+n+" imágenes."+(r.bajada?" También quedaron en Descargas.":""),"#1a7a4a",15000);})["catch"](function(err){if(err&&err.name==="AbortError")return;if(_imgIsIOS()){_imgViewerAll(id);return;}_imgNote("⚠️ No se pudo abrir Compartir"+(r.bajada?", pero las "+n+" imágenes YA están en tu carpeta de Descargas.":"."),"#e07b00",15000);});return;}catch(e){}}if(_imgIsIOS()){_imgViewerAll(id);return;}if(!r.bajada){_imgDownloadAll(r);r.bajada=true;}_imgNote("✅ Las "+n+" imágenes están en tu carpeta de Descargas.","#1a7a4a",15000);}function _saveAllImg(eid,L){var id=eid+"_all";var el=document.getElementById(eid);if(!el){alert("No se encontró el contenido de esa hoja");return;}if(_imgR[id]&&_imgR[id].parts){_imgDeliverAll(id);return;}if(_imgR[id]&&_imgR[id].busy)return;if(typeof html2canvas==="undefined"){alert("⚠️ No se pudo cargar el generador de imágenes (html2canvas).\\n\\nSe baja de internet la PRIMERA vez que abres esta hoja. Conéctate a datos o WiFi, cierra esta hoja y vuélvela a generar.\\n\\nMientras tanto usa \\"Imprimir / Guardar PDF\\": ese NO necesita internet.");return;}_imgDrop(id);_imgR[id]={busy:true};_imgAllLbl("busy");var t=document.querySelectorAll(".nopr");for(var i0=0;i0<t.length;i0++){if(t[i0].id!=="_imgNote")t[i0].style.display="none";}var parts=[],i=0;function vis(){for(var j=0;j<t.length;j++)t[j].style.display="";}function falla(msg){vis();_imgR[id]=null;_imgFail(id,msg);}function listo(){vis();var r={parts:parts};_imgR[id]=r;var n=parts.length;if(!_imgIsIOS()){_imgDownloadAll(r);r.bajada=true;if(_imgCanShareAll(_imgFiles(r))){_imgAllLbl("share");_imgNote("✅ Se descargaron las "+n+" imágenes.<div style=\\"font-weight:400;font-size:11px;margin-top:5px\\">Para mandarlas por WhatsApp toca el botón VERDE “Compartir las "+n+" imágenes”: se van todas juntas.</div>","#1a7a4a",15000);}else{_imgR[id]=null;_imgAllLbl("idle");_imgNote("✅ Se descargaron las "+n+" imágenes.<div style=\\"font-weight:400;font-size:11px;margin-top:5px\\">Están en tu carpeta de Descargas.</div>","#1a7a4a",15000);}return;}_imgAllLbl("ready");_imgNote("✅ Las "+n+" imágenes están listas.<br>Toca el botón <b>NARANJA</b> para mandarlas todas juntas, o el <b>VERDE</b> para verlas y guardarlas en Fotos.<div style=\\"font-weight:400;font-size:11px;margin-top:5px\\">Son dos toques a propósito: el iPhone solo deja compartir en el instante en que tocas.</div>","#e07b00",15000);}function sig(){if(i>=L.length){listo();return;}var q=L[i],pp=q.pp;_imgNote("⏳ Generando imagen "+(i+1)+" de "+L.length+"… no cierres esta hoja.","#1a5a9a");var W=pp.w,Hq=420+38*pp.per,px=_imgIsIOS()?14e6:24e6,sc=Math.min(3,Math.sqrt(px/(W*Hq)),12000/W);if(!(sc>0)||sc<1)sc=1;html2canvas(el,{scale:sc,backgroundColor:"#ffffff",useCORS:true,scrollX:0,scrollY:0,windowWidth:W,onclone:function(d){_imgPartClone(d,eid,pp);}}).then(function(c){if(!c||!c.width||!c.height){falla("El navegador no pudo dibujar la imagen "+(i+1)+": el lienzo quedó vacío.");return;}_imgToBlob(c,function(blob,du){if((!blob||blob.size<1000)&&(!du||du.length<1000)){falla("La imagen "+(i+1)+" salió vacía: la hoja es demasiado grande para este teléfono ("+c.width+"×"+c.height+" px).");return;}parts.push({fn:q.fn,blob:blob,du:blob?null:du,w:c.width,h:c.height});try{c.width=0;c.height=0;}catch(e3){}i++;setTimeout(sig,30);});})["catch"](function(e){falla("Error al generar la imagen "+(i+1)+": "+((e&&e.message)||e));});}sig();}function _imgIsIOS(){var ua=navigator.userAgent||"";if(/iPad|iPhone|iPod/.test(ua))return true;return ua.indexOf("Macintosh")>=0&&navigator.maxTouchPoints>1;}function _imgIsCriOS(){return /CriOS|FxiOS|EdgiOS|OPiOS/.test(navigator.userAgent||"");}function _imgBtn(id){return document.getElementById("btnImg_"+id);}function _imgViewBtn(id,on){var b=_imgBtn(id);if(!b)return;var v=document.getElementById("btnImgVer_"+id);'
+    +'<scr'+'ipt>var _imgR={},_imgNoteT=null;'+_v3030CellCols.toString()+_v3030KeepCols.toString()+_v3030Table.toString()+_v3030PartClone.toString()+'function _imgPartClone(doc,eid,pp){_v3030PartClone(doc,eid,pp);}function _imgAllLbl(stage){var id="imgPage1_all",b=_imgBtn(id);if(!b)return;var n=b.getAttribute("data-n")||"";if(!b.getAttribute("data-lbl")){b.setAttribute("data-lbl",b.innerHTML);b.setAttribute("data-bg",b.style.background||"#1a5a9a");}if(stage==="ready"){b.innerHTML=(_imgIsIOS()?"💾 Guardar / Compartir las ":"⬇️ Descargar las ")+n+" imágenes";b.style.background="#e07b00";_imgViewBtn(id,_imgIsIOS());}else if(stage==="share"){b.innerHTML="📤 Compartir las "+n+" imágenes";b.style.background="#1a7a4a";_imgViewBtn(id,false);}else if(stage==="busy"){b.innerHTML="⏳ Generando las "+n+" imágenes…";b.style.background="#777";}else{b.innerHTML=b.getAttribute("data-lbl");b.style.background=b.getAttribute("data-bg");_imgViewBtn(id,false);}}function _imgFiles(r){var fs=[];for(var i=0;i<r.parts.length;i++){var p=r.parts[i];if(!p.blob||typeof File!=="function")return null;try{fs.push(new File([p.blob],p.fn+".png",{type:"image/png"}));}catch(e){return null;}}return fs;}function _imgCanShareAll(fs){try{return !!(fs&&fs.length&&navigator.share&&(!navigator.canShare||navigator.canShare({files:fs})));}catch(e){return false;}}function _imgDownloadAll(r){for(var i=0;i<r.parts.length;i++){(function(p,d){setTimeout(function(){_imgR._dl=p;try{_imgDownload("_dl");}catch(e){}_imgR._dl=null;},d);})(r.parts[i],i*800);}}function _imgViewerAll(id){var r=_imgR[id];if(!r||!r.parts)return;_imgNote("");var urls=[],n=r.parts.length;var ov=document.createElement("div");ov.id="_imgOv";ov.className="nopr";ov.style.cssText="position:fixed;left:0;top:0;right:0;bottom:0;background:#000;z-index:999999;overflow:auto;-webkit-overflow-scrolling:touch;text-align:center";var bar=document.createElement("div");bar.style.cssText="position:sticky;top:0;z-index:2;background:#e07b00;color:#fff;padding:13px 10px;font:700 15px/1.4 Arial,sans-serif";bar.innerHTML="👇 MANTÉN PRESIONADA cada imagen y elige “Guardar en Fotos”"+(_imgIsCriOS()?" o “Guardar imagen”":"")+"<div style=\\"font-weight:400;font-size:12px;margin-top:5px\\">Son "+n+" imágenes: baja y guarda las "+n+".</div>";ov.appendChild(bar);for(var i=0;i<n;i++){var p=r.parts[i],src=null;try{if(p.blob&&window.URL&&URL.createObjectURL){src=URL.createObjectURL(p.blob);urls.push(src);}}catch(e){src=null;}if(!src)src=p.du;var lb=document.createElement("div");lb.style.cssText="color:#fff;font:700 16px Arial,sans-serif;padding:16px 8px 6px";lb.textContent="Imagen "+(i+1)+" de "+n;var im=document.createElement("img");im.src=src;im.alt=p.fn;im.style.cssText="display:block;width:100%;height:auto;margin:0 auto;background:#fff;-webkit-touch-callout:default;-webkit-user-select:auto;user-select:auto";ov.appendChild(lb);ov.appendChild(im);}var cl=document.createElement("button");cl.textContent="Cerrar";cl.style.cssText="margin:14px auto 34px;display:block;background:#fff;color:#333;border:none;padding:14px 28px;border-radius:8px;font-size:15px;font-weight:700;min-height:44px;cursor:pointer";cl.onclick=function(){for(var j=0;j<urls.length;j++){try{URL.revokeObjectURL(urls[j]);}catch(e){}}try{ov.parentNode.removeChild(ov);}catch(e2){}};ov.appendChild(cl);document.body.appendChild(ov);}function _imgDeliverAll(id){var r=_imgR[id];if(!r||!r.parts)return;var n=r.parts.length,fs=_imgFiles(r);if(_imgCanShareAll(fs)){try{navigator.share({files:fs}).then(function(){_imgNote("✅ Listo, ya compartiste las "+n+" imágenes."+(r.bajada?" También quedaron en Descargas.":""),"#1a7a4a",15000);})["catch"](function(err){if(err&&err.name==="AbortError")return;if(_imgIsIOS()){_imgViewerAll(id);return;}_imgNote("⚠️ No se pudo abrir Compartir"+(r.bajada?", pero las "+n+" imágenes YA están en tu carpeta de Descargas.":"."),"#e07b00",15000);});return;}catch(e){}}if(_imgIsIOS()){_imgViewerAll(id);return;}if(!r.bajada){_imgDownloadAll(r);r.bajada=true;}_imgNote("✅ Las "+n+" imágenes están en tu carpeta de Descargas.","#1a7a4a",15000);}function _saveAllImg(eid,L){var id=eid+"_all";var el=document.getElementById(eid);if(!el){alert("No se encontró el contenido de esa hoja");return;}if(_imgR[id]&&_imgR[id].parts){_imgDeliverAll(id);return;}if(_imgR[id]&&_imgR[id].busy)return;if(typeof html2canvas==="undefined"){alert("⚠️ No se pudo cargar el generador de imágenes (html2canvas).\\n\\nSe baja de internet la PRIMERA vez que abres esta hoja. Conéctate a datos o WiFi, cierra esta hoja y vuélvela a generar.\\n\\nMientras tanto usa \\"Imprimir / Guardar PDF\\": ese NO necesita internet.");return;}_imgDrop(id);_imgR[id]={busy:true};_imgAllLbl("busy");var t=document.querySelectorAll(".nopr");for(var i0=0;i0<t.length;i0++){if(t[i0].id!=="_imgNote")t[i0].style.display="none";}var parts=[],i=0;function vis(){for(var j=0;j<t.length;j++)t[j].style.display="";}function falla(msg){vis();_imgR[id]=null;_imgFail(id,msg);}function listo(){vis();var r={parts:parts};_imgR[id]=r;var n=parts.length;if(!_imgIsIOS()){_imgDownloadAll(r);r.bajada=true;if(_imgCanShareAll(_imgFiles(r))){_imgAllLbl("share");_imgNote("✅ Se descargaron las "+n+" imágenes.<div style=\\"font-weight:400;font-size:11px;margin-top:5px\\">Para mandarlas por WhatsApp toca el botón VERDE “Compartir las "+n+" imágenes”: se van todas juntas.</div>","#1a7a4a",15000);}else{_imgR[id]=null;_imgAllLbl("idle");_imgNote("✅ Se descargaron las "+n+" imágenes.<div style=\\"font-weight:400;font-size:11px;margin-top:5px\\">Están en tu carpeta de Descargas.</div>","#1a7a4a",15000);}return;}_imgAllLbl("ready");_imgNote("✅ Las "+n+" imágenes están listas.<br>Toca el botón <b>NARANJA</b> para mandarlas todas juntas, o el <b>VERDE</b> para verlas y guardarlas en Fotos.<div style=\\"font-weight:400;font-size:11px;margin-top:5px\\">Son dos toques a propósito: el iPhone solo deja compartir en el instante en que tocas.</div>","#e07b00",15000);}function sig(){if(i>=L.length){listo();return;}var q=L[i],pp=q.pp;_imgNote("⏳ Generando imagen "+(i+1)+" de "+L.length+"… no cierres esta hoja.","#1a5a9a");var W=pp.w,Hq=420+38*pp.per,px=_imgIsIOS()?14e6:24e6,sc=Math.min(3,Math.sqrt(px/(W*Hq)),12000/W);if(!(sc>0)||sc<1)sc=1;html2canvas(el,{scale:sc,backgroundColor:"#ffffff",useCORS:true,scrollX:0,scrollY:0,windowWidth:W,onclone:function(d){_imgPartClone(d,eid,pp);}}).then(function(c){if(!c||!c.width||!c.height){falla("El navegador no pudo dibujar la imagen "+(i+1)+": el lienzo quedó vacío.");return;}_imgToBlob(c,function(blob,du){if((!blob||blob.size<1000)&&(!du||du.length<1000)){falla("La imagen "+(i+1)+" salió vacía: la hoja es demasiado grande para este teléfono ("+c.width+"×"+c.height+" px).");return;}parts.push({fn:q.fn,blob:blob,du:blob?null:du,w:c.width,h:c.height});try{c.width=0;c.height=0;}catch(e3){}i++;setTimeout(sig,30);});})["catch"](function(e){falla("Error al generar la imagen "+(i+1)+": "+((e&&e.message)||e));});}sig();}function _imgIsIOS(){var ua=navigator.userAgent||"";if(/iPad|iPhone|iPod/.test(ua))return true;return ua.indexOf("Macintosh")>=0&&navigator.maxTouchPoints>1;}function _imgIsCriOS(){return /CriOS|FxiOS|EdgiOS|OPiOS/.test(navigator.userAgent||"");}function _imgBtn(id){return document.getElementById("btnImg_"+id);}function _imgViewBtn(id,on){var b=_imgBtn(id);if(!b)return;var v=document.getElementById("btnImgVer_"+id);'
     +'if(!on){if(v&&v.parentNode)v.parentNode.removeChild(v);return;}if(v)return;v=document.createElement("button");v.id="btnImgVer_"+id;v.type="button";v.innerHTML="\\uD83D\\uDC41\\uFE0F Ver para guardar en Fotos";v.style.cssText="background:#1a7a4a;color:#fff;border:none;padding:12px 20px;border-radius:8px;font-size:14px;font-weight:700;cursor:pointer;margin:4px;min-height:44px";v.onclick=function(){if(_imgR[id]&&_imgR[id].parts)_imgViewerAll(id);else _imgViewer(id);};if(b.nextSibling)b.parentNode.insertBefore(v,b.nextSibling);'
     +'else b.parentNode.appendChild(v);}function _imgSetBtn(id,stage){var b=_imgBtn(id);if(!b)return;if(!b.getAttribute("data-lbl")){b.setAttribute("data-lbl",b.innerHTML);b.setAttribute("data-bg",b.style.background||"#1a5a9a");}if(stage==="ready"){b.innerHTML=_imgIsIOS()?"\\uD83D\\uDCBE Guardar / Compartir imagen":"\\u2B07\\uFE0F Descargar imagen";b.style.background="#e07b00";_imgViewBtn(id,_imgIsIOS());}else if(stage==="share"){b.innerHTML="\\uD83D\\uDCE4 Compartir imagen";b.style.background="#1a7a4a";_imgViewBtn(id,false);}else{b.innerHTML=b.getAttribute("data-lbl");b.style.background=b.getAttribute("data-bg");'
     +'_imgViewBtn(id,false);}}function _imgNote(msg,bg,ms){if(_imgNoteT){clearTimeout(_imgNoteT);_imgNoteT=null;}var n=document.getElementById("_imgNote");if(n&&n.parentNode)n.parentNode.removeChild(n);if(!msg)return;n=document.createElement("div");n.id="_imgNote";n.className="nopr";n.style.cssText="position:fixed;left:8px;right:8px;bottom:8px;z-index:99998;background:"+(bg||"#333")+";color:#fff;padding:12px 14px;border-radius:10px;font:700 14px/1.45 Arial,sans-serif;text-align:center;'
