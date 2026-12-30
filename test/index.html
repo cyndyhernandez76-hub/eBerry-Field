@@ -35,7 +35,7 @@
 </script>
 <script>
 // V20_21: check versión + ackedVersion para romper loop infinito cuando version.txt≠APP_VERSION
-window.APP_VERSION = 'V3_0_2_8';
+window.APP_VERSION = 'V3_0_2_9';
 (function(){
   // V20_77: AUTO-LIMPIEZA de _ackedVersion envenenado.
   // Bug detectado: surqueros tocaban "Actualizar ahora" pero el SW interceptaba el reload con HTML viejo.
@@ -15749,7 +15749,7 @@ function _colMatchesWAct(col, wa){
     // V3_0_2_1: ancho propio a #, Emp# y Nombre. Con table-layout:fixed (impresion) el ancho se
     // repartia IGUAL entre las ~40 columnas y el nombre salia 'Nom/bre/Nam/e' (Bedners 13-dic).
     +'<colgroup><col style="width:26px"><col style="width:58px"><col style="width:170px"></colgroup>'
-    +'<thead><tr style="background:#1a2b8c;color:#fff">'+th1+'</tr>'+(_hasSub?('<tr style="background:#1a2b8c;color:#fff">'+th2+'</tr>'):'')+'</thead>'
+    +'<thead><tr>'+th1+'</tr>'+(_hasSub?('<tr>'+th2+'</tr>'):'')+'</thead>' // V3_0_2_9: sin fondo en las <tr>: html2canvas pintaba el de la 2a fila (T1/T2) ENCIMA de #, Emp # y Nombre (rowspan=2) y los cortaba a la mitad ("la garra"). Cada <th> ya trae su azul.
     +'<tbody>'+metaRows+rows+'</tbody>'
     +'</table>'
     +'<div class="ft">'+esc(vals.rancho||'')+' &nbsp;|&nbsp; '+esc(vals.fecha||'')+' &nbsp;|&nbsp; '+wks.length+' trabajadores &nbsp;|&nbsp; Bus: #'+esc(String(vals.numBus||''))+' &nbsp;|&nbsp; Surquero: '+(currentUser&&currentUser.isAdmin?esc(ADMIN_USER_NAME):esc(vals.surquero||''))+' &nbsp;|&nbsp; Generado: '+new Date().toLocaleString()+' &nbsp;|&nbsp; App: '+(window.APP_VERSION||'?')+(_readOnlyMode?' &nbsp;|&nbsp; 📖 REGENERADO DESDE SHEETS':'')+'</div>'  // V1_0_0_65: pie de página DENTRO de imgPage1 → ahora sale en la IMAGEN diaria (paridad con la semanal que ya lo incluía)
