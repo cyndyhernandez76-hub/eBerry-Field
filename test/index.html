@@ -35,7 +35,7 @@
 </script>
 <script>
 // V20_21: check versión + ackedVersion para romper loop infinito cuando version.txt≠APP_VERSION
-window.APP_VERSION = 'V3_0_4_1';
+window.APP_VERSION = 'V3_0_4_2';
 (function(){
   // V20_77: AUTO-LIMPIEZA de _ackedVersion envenenado.
   // Bug detectado: surqueros tocaban "Actualizar ahora" pero el SW interceptaba el reload con HTML viejo.
@@ -14192,15 +14192,25 @@ function genPDF(){
 var _V3030_MAXCOL = 11, _V3030_PER = 50;
 function _v3030CellCols(table){
   // mapa de la tabla: columna real donde empieza cada celda y cuantas abarca (respeta rowspan)
-  var out = [], occ = {}, rows = table.rows;
-  for(var r = 0; r < rows.length; r++){
-    var c = 0, cells = rows[r].cells;
-    for(var j = 0; j < cells.length; j++){
-      while(occ[r] && occ[r][c]) c++;
-      var cell = cells[j], sp = cell.colSpan || 1, rs = cell.rowSpan || 1;
-      out.push({cell: cell, r: r, c: c, s: sp});
-      for(var rr = r + 1; rr < r + rs; rr++){ occ[rr] = occ[rr] || {}; for(var x = c; x < c + sp; x++) occ[rr][x] = true; }
-      c += sp;
+  // V3_0_4_2: el rowspan se cuenta DENTRO de su seccion (thead / tbody), como hace el navegador.
+  // #, Emp # y Nombre traen rowspan=2 aunque el encabezado tenga UNA sola fila (dia sin turnos
+  // T1/T2): antes ese rowspan "bajaba" a la fila TOTAL, la corria 3 columnas y el recorte le
+  // quitaba todas sus celdas -> imagenes sin totales (Bedners 30-dic).
+  var out = [], secs = [], i;
+  if(table.tHead) secs.push(table.tHead);
+  for(i = 0; i < table.tBodies.length; i++) secs.push(table.tBodies[i]);
+  if(table.tFoot) secs.push(table.tFoot);
+  for(var sI = 0; sI < secs.length; sI++){
+    var rows = secs[sI].rows, occ = {};
+    for(var r = 0; r < rows.length; r++){
+      var c = 0, cells = rows[r].cells;
+      for(var j = 0; j < cells.length; j++){
+        while(occ[r] && occ[r][c]) c++;
+        var cell = cells[j], sp = cell.colSpan || 1, rs = cell.rowSpan || 1;
+        out.push({cell: cell, r: r, c: c, s: sp});
+        for(var rr = r + 1; rr < r + rs && rr < rows.length; rr++){ occ[rr] = occ[rr] || {}; for(var x = c; x < c + sp; x++) occ[rr][x] = true; }
+        c += sp;
+      }
     }
   }
   return out;
